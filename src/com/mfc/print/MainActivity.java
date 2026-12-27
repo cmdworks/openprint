@@ -47,17 +47,18 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
 
 @SuppressLint("MissingPermission")
 public class MainActivity extends Activity {
-    private static final int BLUE = 0xFF1557D6, INK = 0xFF111827, GREY = 0xFF6B7280, PAGE = 0xFFF1F3F6, LINE = 0xFFE5E7EB;
+    static final int BLUE = 0xFF1557D6, INK = 0xFF111827, GREY = 0xFF6B7280, PAGE = 0xFFF1F3F6, LINE = 0xFFE5E7EB;
     private static final int PRINTING = 1, CHOOSING = 2; // why permission was asked
-    private static final int PRINT = 0, RECENT = 1, SETTINGS = 2;
-    private static final String[] TABS = {"Print", "Recent", "Settings"};
-    private static final int[] ICONS = {R.drawable.ic_print, R.drawable.ic_recent, R.drawable.ic_settings};
+    private static final int PRINT = 0, BILL = 1, RECENT = 2, SETTINGS = 3;
+    private static final String[] TABS = {"Print", "Bill", "Recent", "Settings"};
+    private static final int[] ICONS = {R.drawable.ic_print, R.drawable.ic_bill, R.drawable.ic_recent, R.drawable.ic_settings};
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -65,8 +66,8 @@ public class MainActivity extends Activity {
     private TextView subtitle, status, title;
     private Button printButton, allButton;
     private LinearLayout pages, recentList, settingsList;
-    private final View[] screens = new View[3];
-    private final LinearLayout[] tabs = new LinearLayout[3];
+    private final View[] screens = new View[4];
+    private final LinearLayout[] tabs = new LinearLayout[4];
     private int tab = PRINT;
     private File current; // the slip on the Print tab; null shows the test slip
     private File newest; // the latest slip seen, to notice one that came through the print list
@@ -102,6 +103,7 @@ public class MainActivity extends Activity {
 
         FrameLayout body = new FrameLayout(this);
         screens[PRINT] = printScreen();
+        screens[BILL] = bills.view();
         recentList = column();
         screens[RECENT] = scrolling(recentList);
         settingsList = column();
@@ -130,7 +132,8 @@ public class MainActivity extends Activity {
 
         File[] slips = Doc.recent(this);
         current = newest = slips.length > 0 ? slips[0] : null;
-        show(state == null ? PRINT : state.getInt("tab", PRINT));
+        // by name, so a number saved by an older version cannot open the wrong tab
+        show(state == null ? PRINT : Math.max(PRINT, Arrays.asList(TABS).indexOf(state.getString("tab"))));
         if (prefs.getString("address", null) == null || Printer.bluetooth(prefs)) askPermissions(PRINTING);
         if (state == null) receive(getIntent());
     }
@@ -148,7 +151,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putInt("tab", tab);
+        state.putString("tab", TABS[tab]);
     }
 
     @Override public void onBackPressed() {
@@ -213,6 +216,20 @@ public class MainActivity extends Activity {
 
     private void printNew() { print(batch.isEmpty() ? Collections.singletonList(current) : new ArrayList<>(batch)); }
 
+    /** Shows a slip on the Print tab and prints it. */
+    void printSlip(File slip) {
+        goBack = false;
+        current = newest = slip;
+        batch.clear();
+        if (!printing) status.setText("");
+        show(PRINT);
+        print(Collections.singletonList(slip));
+    }
+
+    int paper() { return width(); }
+
+    int darkness() { return dark(); }
+
     /** Shows one slip on the Print tab, or the test slip for null. */
     private void open(File slip) {
         current = slip;
@@ -252,6 +269,7 @@ public class MainActivity extends Activity {
         String name = prefs.getString("name", null);
         subtitle.setText(name == null ? "No printer chosen. Tap to choose." : name + "  \u00b7  " + (width() == 384 ? "58 mm" : "80 mm"));
         if (tab == PRINT) preview();
+        else if (tab == BILL) bills.refresh();
         else if (tab == RECENT) recent();
         else settings();
     }
@@ -288,7 +306,7 @@ public class MainActivity extends Activity {
         return screen;
     }
 
-    private Button button(String label, int back, int ink, View.OnClickListener on) {
+    Button button(String label, int back, int ink, View.OnClickListener on) {
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
@@ -472,7 +490,7 @@ public class MainActivity extends Activity {
 
     int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
-    private GradientDrawable round(int colour, int radius) {
+    GradientDrawable round(int colour, int radius) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(colour);
         d.setCornerRadius(dp(radius));
@@ -492,7 +510,7 @@ public class MainActivity extends Activity {
         return scroll;
     }
 
-    private LinearLayout card(LinearLayout into) {
+    LinearLayout card(LinearLayout into) {
         LinearLayout card = column();
         card.setBackground(round(Color.WHITE, 14));
         card.setPadding(dp(16), dp(2), dp(16), dp(2));
@@ -502,13 +520,13 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    private void divider(LinearLayout into) {
+    void divider(LinearLayout into) {
         View line = new View(this);
         line.setBackgroundColor(LINE);
         into.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2)));
     }
 
-    private TextView text(LinearLayout into, String value, int size, int colour) {
+    TextView text(LinearLayout into, String value, int size, int colour) {
         TextView t = new TextView(this);
         t.setText(value);
         t.setTextSize(size);

@@ -36,8 +36,18 @@ final class Bill {
 
     void add(Line line) {
         if (lines.size() >= MAX_LINES) throw new IllegalArgumentException("A bill can have at most " + MAX_LINES + " items");
-        if (total() + line.total() > Money.MAX) throw new IllegalArgumentException("The bill is over the limit of " + Money.show(Money.MAX, true));
+        check(total() + line.total());
         lines.add(line);
+    }
+
+    /** Replaces a line, keeping the old one if the new total would be too large. */
+    void put(int at, Line line) {
+        check(total() - lines.get(at).total() + line.total());
+        lines.set(at, line);
+    }
+
+    private static void check(long total) {
+        if (total > Money.MAX) throw new IllegalArgumentException("The bill is over the limit of " + Money.show(Money.MAX, true));
     }
 
     long total() {

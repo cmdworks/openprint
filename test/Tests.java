@@ -199,6 +199,13 @@ public class Tests {
         rich.add(new Bill.Line("", 1000, "pcs", 999_999_999));
         refused(() -> rich.add(new Bill.Line("", 1000, "pcs", 1)), "total over the limit");
         check(rich.lines.size() == 1, "a refused line is not kept");
+        rich.put(0, new Bill.Line("", 1000, "pcs", 999_999_999));
+        check(rich.total() == 999_999_999, "a line can be replaced at the limit");
+        rich.put(0, new Bill.Line("", 1000, "pcs", 100));
+        rich.add(new Bill.Line("", 1000, "pcs", 100));
+        refused(() -> rich.put(1, new Bill.Line("", 1000, "pcs", 999_999_999)), "replacing past the limit");
+        check(rich.total() == 200, "a refused change keeps the old line");
+
         Bill big = new Bill();
         for (int i = 0; i < Bill.MAX_LINES; i++) big.add(new Bill.Line("", 1000, "pcs", 100));
         refused(() -> big.add(new Bill.Line("", 1000, "pcs", 100)), "line 101");
