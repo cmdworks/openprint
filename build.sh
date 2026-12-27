@@ -11,7 +11,7 @@ mkdir -p "$out/classes" "$out/gen"
 "$bt/aapt2" compile --dir "$here/res" -o "$out/res.zip"
 "$bt/aapt2" link -o "$out/base.apk" -I "$jar" --manifest "$here/AndroidManifest.xml" "$out/res.zip" --java "$out/gen" \
   --min-sdk-version 24 --target-sdk-version 34 --version-code 6 --version-name 0.6
-javac -encoding utf-8 -source 8 -target 8 -nowarn -classpath "$jar" -d "$out/classes" "$here"/src/com/mfc/print/*.java "$out"/gen/com/mfc/print/R.java
+javac -encoding utf-8 -source 8 -target 8 -nowarn -classpath "$jar" -d "$out/classes" "$here"/src/com/mfc/print/*.java "$here"/src/io/nayuki/qrcodegen/*.java "$out"/gen/com/mfc/print/R.java
 "$bt/d8" --min-api 24 --lib "$jar" --output "$out" $(find "$out/classes" -name '*.class')
 (cd "$out" && zip -q -j base.apk classes.dex)
 "$bt/zipalign" -f 4 "$out/base.apk" "$out/aligned.apk"

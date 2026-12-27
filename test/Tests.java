@@ -160,6 +160,10 @@ public class Tests {
         check(Money.quantity(5300).equals("5.3") && Money.quantity(2000).equals("2") && Money.quantity(5).equals("0.005"), "quantity");
     }
 
+    private static int qrSize(Bill bill) {
+        return io.nayuki.qrcodegen.QrCode.encodeText(Upi.link(bill), io.nayuki.qrcodegen.QrCode.Ecc.MEDIUM).size;
+    }
+
     private static void bill() {
         check(new Bill.Line("Katla", 6100, "kg", 11500).total() == 70150, "line");
         check(new Bill.Line("", 1005, "kg", 1000).total() == 1005, "exact");
@@ -183,6 +187,13 @@ public class Tests {
         check(Upi.link(bill) == null, "no UPI ID");
         for (String bad : new String[] {"", "shop", "a b@upi", "shop@", "a@b&am=1"}) check(!Upi.valid(bad), bad);
         check(Upi.valid("shop.1@okaxis"), "UPI ID");
+
+        bill.upi = "shop@upi";
+        check(qrSize(bill) >= 21 && qrSize(bill) <= 77, "QR size");
+        bill.shop = new String(new char[20]).replace("\0", "মণ্ডল ");
+        check(qrSize(bill) <= 77, "a long Bengali shop name still scans: " + qrSize(bill));
+        bill.shop = new String(new char[29]).replace('\0', 'a') + "\uD83D\uDC1F fish";
+        check(Upi.link(bill).contains("a%F0%9F%90%9F&am"), "the name is not cut inside a character");
 
         Bill rich = new Bill();
         rich.add(new Bill.Line("", 1000, "pcs", 999_999_999));

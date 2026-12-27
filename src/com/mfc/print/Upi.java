@@ -10,8 +10,13 @@ final class Upi {
     /** @return null if the shop has no usable UPI ID or there is nothing to pay. */
     static String link(Bill bill) {
         if (!valid(bill.upi) || bill.total() == 0) return null;
-        return "upi://pay?pa=" + bill.upi + "&pn=" + encode(bill.shop)
+        return "upi://pay?pa=" + bill.upi + "&pn=" + encode(shortName(bill.shop))
             + "&am=" + Money.show(bill.total(), true).replace(",", "") + "&cu=INR&tn=" + encode("Bill " + bill.number);
+    }
+
+    /** A long name makes a QR code too fine to scan from thermal paper. */
+    private static String shortName(String name) {
+        return name.codePointCount(0, name.length()) <= 30 ? name : name.substring(0, name.offsetByCodePoints(0, 30));
     }
 
     private static String encode(String text) {

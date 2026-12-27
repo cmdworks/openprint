@@ -13,6 +13,11 @@ Android app for thermal printers, 58 mm and 80 mm. Plain Java, no Gradle and no 
   base64 of gzip of `MFC1`, then for each page its width and height (16-bit, big-endian) and the
   rows at one bit a dot.
 
+## Copied code
+
+`src/io/nayuki/qrcodegen/` is from [QR-Code-generator](https://github.com/nayuki/QR-Code-generator)
+(MIT, licence in each file), commit `9a217d443937f60cc56c1458c39a211d7f2d3af5`.
+
 ## Build
 
     ANDROID_HOME=<sdk> KEYSTORE=<file> ./build.sh

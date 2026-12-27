@@ -12,7 +12,10 @@ import android.graphics.pdf.PdfRenderer;
 import android.media.ExifInterface;
 import android.os.ParcelFileDescriptor;
 import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -55,6 +58,21 @@ final class Doc {
         File[] all = recent(c);
         for (int i = KEEP; i < all.length; i++) all[i].delete();
         return slip;
+    }
+
+    /** Keeps a picture drawn here in the web app's dot form, so preview, Recent and printing work unchanged. */
+    static File save(Context c, Bitmap bmp, int dark) throws IOException {
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        int[] grey = new int[w * h];
+        bmp.getPixels(grey, 0, w, 0, 0, w, h);
+        for (int i = 0; i < grey.length; i++) grey[i] = Color.red(grey[i]);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeBytes("MFC1");
+        out.writeShort(w);
+        out.writeShort(h);
+        out.write(Dots.pack(grey, w, h, Math.min(dark, 1), false)); // "Dark" thickens when printing, so not twice
+        return save(c, new ByteArrayInputStream(bytes.toByteArray()));
     }
 
     private static boolean isPdf(File f) throws IOException {
