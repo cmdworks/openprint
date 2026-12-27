@@ -549,14 +549,17 @@ public class MainActivity extends Activity {
         status.setText("Printing\u2026");
         new Thread(() -> {
             String result;
+            boolean sent = false;
             try {
-                Printer.print(this, slip, width, copies);
-                result = "Printed.";
+                result = Printer.print(this, slip, width, copies) ? "Printed." : "Sent. This printer cannot confirm printing.";
+                sent = true;
+            } catch (Job.Problem e) {
+                result = e.getMessage();
             } catch (Exception e) {
                 result = "Could not print: " + e.getMessage() + "\n\nCheck the printer is on, has paper, and no other app is using it. Then tap Print again.";
             }
             final String text = result;
-            final boolean ok = result.equals("Printed.");
+            final boolean ok = sent;
             ui.post(() -> {
                 printing = false;
                 printButton.setEnabled(true);

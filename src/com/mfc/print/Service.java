@@ -63,13 +63,13 @@ public class Service extends PrintService {
                 File slip = Doc.save(this, new ParcelFileDescriptor.AutoCloseInputStream(document));
                 Printer.print(this, slip, width, copies);
             } catch (Exception e) {
-                error = e.getMessage();
+                error = e instanceof Job.Problem ? e.getMessage() : "Could not print: " + e.getMessage();
             }
             final String failed = error;
             ui.post(() -> {
                 if (job.isCancelled()) return;
                 if (failed == null) job.complete();
-                else job.fail("Could not print: " + failed);
+                else job.fail(failed);
             });
         });
     }

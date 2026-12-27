@@ -8,14 +8,18 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 
 /** Prints a saved slip (or the test slip) on the chosen printer. Call from a background thread. */
 @SuppressLint("MissingPermission")
 final class Printer {
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("printer", Context.MODE_PRIVATE); }
 
-    /** One print at a time: the printer takes a single connection. */
-    static synchronized void print(Context c, File slip, int width, int copies) throws Exception {
+    /**
+     * One print at a time: the printer takes a single connection.
+     * @return true if the printer confirmed it, false if it cannot say.
+     */
+    static synchronized boolean print(Context c, File slip, int width, int copies) throws Exception {
         SharedPreferences prefs = prefs(c);
         String address = prefs.getString("address", null);
         if (address == null) throw new Exception("no printer chosen. Open MFC Print and choose one.");
@@ -36,17 +40,19 @@ final class Printer {
         for (int i = 0; i < copies; i++) pages.writeTo(job);
         byte[] data = job.toByteArray();
 
-        BluetoothDevice device = adapter.getRemoteDevice(address);
-        if (prefs.getBoolean("le", false)) {
-            Link.lowEnergy(c, device, data);
-            return;
+        try (Link link = open(c, prefs, adapter.getRemoteDevice(address))) {
+            return Job.run(link, data);
         }
+    }
+
+    private static Link open(Context c, SharedPreferences prefs, BluetoothDevice device) throws IOException {
+        if (prefs.getBoolean("le", false)) return LowEnergyLink.open(c, device);
         try {
-            Link.classic(device, data);
-        } catch (Exception classic) {
-            // A dual-mode printer may answer only on LE.
+            return BluetoothLink.open(device);
+        } catch (IOException classic) {
+            // A dual-mode printer may answer only on LE. Nothing was sent yet, so this cannot print twice.
             if (device.getType() != BluetoothDevice.DEVICE_TYPE_DUAL) throw classic;
-            Link.lowEnergy(c, device, data);
+            return LowEnergyLink.open(c, device);
         }
     }
 }
