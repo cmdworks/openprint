@@ -156,6 +156,11 @@ final class BillScreen {
         }
         if (saved && !bill.cancelled) content.addView(shop.link("Cancel bill", this::askCancel));
         if (saved) content.addView(shop.link("Copy to new bill", this::copy));
+        if (!bill.lines.isEmpty()) content.addView(shop.link("Print on A4 paper (office printer)", () -> withShop(() -> {
+            store.save(bill);
+            refresh();
+            PagePrint.print(owner, BillSlip.draw(bill, 576, ShopScreen.logo(owner)), "bill-" + bill.number);
+        })));
 
         for (Button b : new Button[] {share, print}) {
             b.setEnabled(!bill.lines.isEmpty());
