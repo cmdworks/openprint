@@ -6,6 +6,8 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
+import java.util.ArrayList;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -15,7 +17,7 @@ final class BillStore extends SQLiteOpenHelper {
     private final Context context;
 
     BillStore(Context c) {
-        super(c, "bills.db", null, 1);
+        super(c, "bills.db", null, 3);
         context = c;
     }
 
@@ -47,9 +49,41 @@ final class BillStore extends SQLiteOpenHelper {
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE bills (number INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER, total INTEGER, body TEXT)");
         db.execSQL("CREATE TABLE draft (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT)");
+        onUpgrade(db, 1, 3);
     }
 
-    @Override public void onUpgrade(SQLiteDatabase db, int from, int to) { }
+    /** Only adds, so an update never loses a bill. */
+    @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
+        if (from < 2) db.execSQL("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, unit TEXT, price INTEGER)");
+        if (from < 3) {
+            db.execSQL("ALTER TABLE bills ADD COLUMN paid TEXT NOT NULL DEFAULT 'Cash'");
+            db.execSQL("ALTER TABLE bills ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0");
+        }
+    }
+
+    synchronized List<Item> items() {
+        List<Item> all = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT id, name, unit, price FROM items ORDER BY name COLLATE NOCASE", null)) {
+            while (c.moveToNext()) all.add(new Item(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3)));
+        }
+        return all;
+    }
+
+    synchronized void keep(Item item) {
+        ContentValues row = row(item);
+        if (item.id != 0) row.put("id", item.id);
+        getWritableDatabase().replaceOrThrow("items", null, row);
+    }
+
+    private static ContentValues row(Item item) {
+        ContentValues row = new ContentValues();
+        row.put("name", item.name);
+        row.put("unit", item.unit);
+        row.put("price", item.price);
+        return row;
+    }
+
+    synchronized void remove(long id) { getWritableDatabase().delete("items", "id = " + id, null); }
 
     synchronized Bill draft() {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT body FROM draft", null)) {

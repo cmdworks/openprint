@@ -41,7 +41,7 @@ final class BillScreen {
     BillScreen(MainActivity owner, ShopScreen shop) {
         this.owner = owner;
         this.shop = shop;
-        store = new BillStore(owner);
+        store = owner.store;
         bill = store.draft();
     }
 
@@ -179,19 +179,8 @@ final class BillScreen {
         EditText name = shop.field(form, "Item name (optional)", old == null ? "" : old.name, 60);
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         EditText quantity = number(form, "Quantity", old == null ? "1" : Money.quantity(old.quantity));
-        RadioGroup units = new RadioGroup(owner);
-        units.setOrientation(LinearLayout.HORIZONTAL);
         String chosen = old != null ? old.unit : bill.lines.isEmpty() ? UNITS[0] : bill.lines.get(bill.lines.size() - 1).unit;
-        for (String unit : UNITS) {
-            RadioButton button = new RadioButton(owner);
-            button.setId(View.generateViewId());
-            button.setText(unit);
-            button.setMinHeight(owner.dp(48));
-            button.setPadding(0, 0, owner.dp(16), 0);
-            units.addView(button);
-            if (unit.equals(chosen)) units.check(button.getId());
-        }
-        form.addView(units);
+        RadioGroup units = units(form, chosen);
         EditText rate = number(form, "Rate in rupees", old == null ? "" : Money.show(old.rate, false).replace(",", ""));
         TextView sum = label("", 18, MainActivity.INK);
         form.addView(sum);
@@ -218,8 +207,7 @@ final class BillScreen {
                 long much = Money.parse(ShopScreen.text(quantity), 3);
                 asked = rate;
                 long each = Money.parse(ShopScreen.text(rate), 2);
-                String unit = ((RadioButton) units.findViewById(units.getCheckedRadioButtonId())).getText().toString();
-                Bill.Line line = new Bill.Line(ShopScreen.text(name), much, unit, each);
+                Bill.Line line = new Bill.Line(ShopScreen.text(name), much, chosen(units), each);
                 if (at < 0) bill.add(line);
                 else bill.put(at, line);
                 dialog.dismiss();
@@ -230,8 +218,28 @@ final class BillScreen {
         });
     }
 
+    RadioGroup units(LinearLayout form, String chosen) {
+        RadioGroup units = new RadioGroup(owner);
+        units.setOrientation(LinearLayout.HORIZONTAL);
+        for (String unit : UNITS) {
+            RadioButton button = new RadioButton(owner);
+            button.setId(View.generateViewId());
+            button.setText(unit);
+            button.setMinHeight(owner.dp(48));
+            button.setPadding(0, 0, owner.dp(16), 0);
+            units.addView(button);
+            if (unit.equals(chosen)) units.check(button.getId());
+        }
+        form.addView(units);
+        return units;
+    }
+
+    static String chosen(RadioGroup units) {
+        return ((RadioButton) units.findViewById(units.getCheckedRadioButtonId())).getText().toString();
+    }
+
     /** A number keyboard that still lets Bengali or Hindi digits in. */
-    private EditText number(LinearLayout form, String hint, String value) {
+    EditText number(LinearLayout form, String hint, String value) {
         TextView name = label(hint, 13, MainActivity.GREY); // a filled-in number says nothing by itself
         name.setPadding(owner.dp(4), owner.dp(8), 0, 0);
         form.addView(name);

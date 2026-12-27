@@ -19,6 +19,7 @@ public class Tests {
         money();
         bill();
         finish();
+        item();
         System.out.println("OK");
     }
 
@@ -285,5 +286,15 @@ public class Tests {
         check(Arrays.equals(Job.build(page, 2, false, false), new byte[] {0x1B, '@', 'x', 'x'}), "plain copies");
         check(Arrays.equals(Job.build(page, 2, true, false), new byte[] {0x1B, '@', 'x', 0x1D, 'V', 66, 0, 'x', 0x1D, 'V', 66, 0}), "cut each copy");
         check(Arrays.equals(Job.build(page, 1, false, true), new byte[] {0x1B, '@', 0x1B, 'p', 0, 25, (byte) 250, 'x'}), "drawer once, first");
+    }
+
+    private static void item() {
+        for (Object[] bad : new Object[][] {{"  ", 100L}, {"Rohu", -1L}}) {
+            try {
+                new Item(0, (String) bad[0], "kg", (Long) bad[1]);
+                throw new AssertionError("a bad item was taken");
+            } catch (IllegalArgumentException expected) { }
+        }
+        check(Item.matches("Rohu (large)", "rohu") && Item.matches("Rohu", " ") && !Item.matches("Katla", "rohu"), "search");
     }
 }

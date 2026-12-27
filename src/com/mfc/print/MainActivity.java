@@ -69,8 +69,10 @@ public class MainActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
-    private BillScreen bills;
-    private ShopScreen shop;
+    BillScreen bills;
+    ShopScreen shop;
+    BillStore store;
+    private ItemScreen items;
     private TextView heading, subtitle, status, title;
     private Button printButton, allButton;
     private LinearLayout pages, recentList, settingsList;
@@ -89,6 +91,8 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         prefs = getSharedPreferences("printer", MODE_PRIVATE);
         shop = new ShopScreen(this);
+        store = new BillStore(this);
+        items = new ItemScreen(this);
         bills = new BillScreen(this, shop);
         getWindow().setStatusBarColor(Color.WHITE);
         int dark = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
@@ -471,6 +475,8 @@ public class MainActivity extends Activity {
         LinearLayout own = section("Shop");
         item(own, "Templates", "Change \u203a", v -> shop.templates(this::settings));
         divider(own);
+        item(own, "Saved items", "Edit \u203a", v -> items.list(this::refresh));
+        divider(own);
         item(own, "Shop details", BillStore.shop(this).getString("name", "Add") + " \u203a", v -> shop.edit(this::settings));
 
         LinearLayout system = section("Print from any app");
@@ -578,6 +584,12 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         return l;
+    }
+
+    ScrollView scroller(View content) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        return scroll;
     }
 
     private ScrollView scrolling(LinearLayout content) {
