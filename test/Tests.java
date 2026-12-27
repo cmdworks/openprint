@@ -43,6 +43,8 @@ public class Tests {
         check(ones(Dots.pack(grey(64, 64, 128), 64, 64, 2, true)) > half, "dark prints more");
         check(Dots.sample(8160, 576) == 8, "50 megapixels");
         check(Dots.sample(400, 576) == 1, "small picture");
+        check(Dots.free(5, t -> t < 8) == 8, "a taken name moves on");
+        check(Dots.free(5, t -> false) == 5, "a free name is kept");
     }
 
     /** A printer that answers from a list for each question; the last answer repeats, -1 is silence. */

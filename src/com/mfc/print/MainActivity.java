@@ -42,6 +42,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
 
@@ -55,13 +56,14 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private TextView subtitle, status, title;
-    private Button printButton;
+    private Button printButton, allButton;
     private LinearLayout pages, recentList, settingsList;
     private final View[] screens = new View[3];
     private final LinearLayout[] tabs = new LinearLayout[3];
     private int tab = PRINT;
     private File current; // the slip on the Print tab; null shows the test slip
     private File newest; // the latest slip seen, to notice one that came through the print list
+    private final List<File> batch = new ArrayList<>(); // several files shared together, not yet printed
     private boolean printing;
     private boolean waiting; // a slip arrived while another was printing
     private boolean goBack; // return to the web page once its slip has printed
@@ -130,6 +132,7 @@ public class MainActivity extends Activity {
         File[] slips = Doc.recent(this);
         if (slips.length > 0 && !slips[0].equals(newest)) {
             current = newest = slips[0];
+            batch.clear();
             status.setText("");
             refresh();
         }
@@ -151,32 +154,63 @@ public class MainActivity extends Activity {
         receive(intent);
     }
 
-    /** A slip from the web app's button, or a file shared to this app. */
+    /** A slip from the web app's button, or files shared to this app. */
     private void receive(Intent intent) {
         String action = intent == null ? null : intent.getAction();
-        try {
-            if (Intent.ACTION_VIEW.equals(action)) {
-                String data = intent.getStringExtra("gz");
-                if (data == null) return;
-                current = Doc.save(this, new GZIPInputStream(new ByteArrayInputStream(Base64.decode(data, Base64.DEFAULT))));
-            } else if (Intent.ACTION_SEND.equals(action)) {
-                Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-                if (uri == null) return;
-                current = Doc.save(this, getContentResolver().openInputStream(uri));
-            } else {
-                return;
-            }
-        } catch (Exception e) {
-            status.setText("Could not open the slip: " + e.getMessage());
-            return;
+        final List<Uri> files = new ArrayList<>();
+        final String data = Intent.ACTION_VIEW.equals(action) ? intent.getStringExtra("gz") : null;
+        if (Intent.ACTION_SEND.equals(action)) {
+            files.add(intent.getParcelableExtra(Intent.EXTRA_STREAM));
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            List<Uri> shared = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (shared != null) files.addAll(shared);
         }
-        status.setText("");
+        files.removeAll(Collections.singleton(null));
+        if (data == null && files.isEmpty()) return;
+        status.setText("Opening\u2026");
+        new Thread(() -> {
+            final List<File> slips = new ArrayList<>();
+            String problem = files.size() > Doc.KEEP ? "Only the first " + Doc.KEEP + " files were opened." : "";
+            int count = data != null ? 1 : Math.min(files.size(), Doc.KEEP);
+            for (int i = 0; i < count; i++) {
+                try {
+                    slips.add(Doc.save(this, data != null
+                        ? new GZIPInputStream(new ByteArrayInputStream(Base64.decode(data, Base64.DEFAULT)))
+                        : getContentResolver().openInputStream(files.get(i))));
+                } catch (Exception e) {
+                    problem += (problem.isEmpty() ? "" : "\n") + (count == 1 ? "" : "File " + (i + 1) + " of " + count + ": ")
+                        + "Could not open the slip: " + e.getMessage();
+                }
+            }
+            final String text = problem;
+            ui.post(() -> opened(slips, text, data != null));
+        }).start();
+    }
+
+    private void opened(List<File> slips, String problem, boolean fromWeb) {
+        if (isDestroyed()) return;
+        if (!printing) status.setText(problem);
+        if (slips.isEmpty()) return;
+        current = slips.get(0);
+        batch.clear();
+        if (slips.size() > 1) batch.addAll(slips);
+        newest = Doc.recent(this)[0];
         show(PRINT);
         if (prefs.getBoolean("auto", false) && prefs.getString("address", null) != null) {
-            goBack = Intent.ACTION_VIEW.equals(action);
+            goBack = fromWeb;
             if (printing) waiting = true;
-            else print();
+            else printNew();
         }
+    }
+
+    private void printNew() { print(batch.isEmpty() ? Collections.singletonList(current) : new ArrayList<>(batch)); }
+
+    /** Shows one slip on the Print tab, or the test slip for null. */
+    private void open(File slip) {
+        current = slip;
+        batch.clear();
+        status.setText("");
+        show(PRINT);
     }
 
     private int width() { return prefs.getInt("width", 576); }
@@ -237,19 +271,34 @@ public class MainActivity extends Activity {
 
         status = text(screen, "", 14, INK);
         status.setPadding(0, dp(6), 0, dp(6));
-        printButton = new Button(this);
-        printButton.setText("Print");
-        printButton.setAllCaps(false);
-        printButton.setTextSize(18);
-        printButton.setTextColor(Color.WHITE);
-        printButton.setStateListAnimator(null);
-        printButton.setBackground(round(BLUE, 14));
-        printButton.setOnClickListener(v -> print());
+        allButton = button("", Color.WHITE, BLUE, v -> print(new ArrayList<>(batch)));
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, dp(54));
+        at.bottomMargin = dp(8);
+        screen.addView(allButton, at);
+        printButton = button("Print", BLUE, Color.WHITE, v -> print(Collections.singletonList(current)));
         screen.addView(printButton, new LinearLayout.LayoutParams(-1, dp(54)));
         return screen;
     }
 
+    private Button button(String label, int back, int ink, View.OnClickListener on) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(18);
+        b.setTextColor(ink);
+        b.setStateListAnimator(null);
+        b.setBackground(round(back, 14));
+        b.setOnClickListener(on);
+        return b;
+    }
+
+    private void showAll() {
+        allButton.setVisibility(batch.isEmpty() ? View.GONE : View.VISIBLE);
+        allButton.setText("Print all (" + batch.size() + ")");
+    }
+
     private void preview() {
+        showAll();
         pages.removeAllViews();
         final int shown = (int) ((getResources().getDisplayMetrics().widthPixels - dp(32)) * zoom);
         final Doc.Page add = (bmp, photo) -> {
@@ -298,11 +347,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < slips.length; i++) {
             final File slip = slips[i];
             if (i > 0) divider(list);
-            item(list, when(slip), "Open \u203a", v -> {
-                current = slip;
-                status.setText("");
-                show(PRINT);
-            });
+            item(list, when(slip), "Open \u203a", v -> open(slip));
         }
         TextView clear = text(recentList, "Clear list", 15, BLUE);
         clear.setGravity(Gravity.CENTER);
@@ -312,6 +357,7 @@ public class MainActivity extends Activity {
             .setPositiveButton("Remove", (d, w) -> {
                 for (File slip : Doc.recent(this)) slip.delete();
                 current = null;
+                batch.clear();
                 recent();
             })
             .setNegativeButton("Cancel", null)
@@ -325,11 +371,7 @@ public class MainActivity extends Activity {
         LinearLayout printer = section("Printer");
         item(printer, "Printer", prefs.getString("name", "Choose") + " \u203a", v -> choosePrinter());
         divider(printer);
-        item(printer, "Test slip", "Show \u203a", v -> {
-            current = null;
-            status.setText("");
-            show(PRINT);
-        });
+        item(printer, "Test slip", "Show \u203a", v -> open(null));
 
         LinearLayout paper = section("Slip");
         choice(paper, "Paper width", new String[] {"58 mm", "80 mm"}, width() == 384 ? 0 : 1, i -> set(e -> e.putInt("width", i == 0 ? 384 : 576)));
@@ -532,7 +574,7 @@ public class MainActivity extends Activity {
             .show();
     }
 
-    private void print() {
+    private void print(final List<File> slips) {
         if (printing || !askPermissions()) return;
         BluetoothAdapter a = adapter();
         if (a == null) return;
@@ -541,33 +583,45 @@ public class MainActivity extends Activity {
             choosePrinter();
             return;
         }
-        final File slip = current;
-        final int width = width(), copies = copies();
+        final int width = width(), copies = copies(), count = slips.size();
         printing = true;
-        printButton.setEnabled(false);
-        printButton.setAlpha(0.5f);
+        for (Button b : new Button[] {printButton, allButton}) {
+            b.setEnabled(false);
+            b.setAlpha(0.5f);
+        }
         status.setText("Printing\u2026");
         new Thread(() -> {
-            String result;
-            boolean sent = false;
+            String result = "";
+            boolean confirmed = true, sent = false;
+            int at = 0;
             try {
-                result = Printer.print(this, slip, width, copies) ? "Printed." : "Sent. This printer cannot confirm printing.";
+                for (; at < count; at++) {
+                    final File slip = slips.get(at);
+                    final String progress = "Printing " + (at + 1) + " of " + count + "\u2026";
+                    if (count > 1) ui.post(() -> status.setText(progress));
+                    confirmed &= Printer.print(this, slip, width, copies);
+                    if (count > 1) ui.post(() -> batch.remove(slip)); // so trying again does not repeat it
+                }
+                result = confirmed ? "Printed." : "Sent. This printer cannot confirm printing.";
                 sent = true;
             } catch (Job.Problem e) {
                 result = e.getMessage();
             } catch (Exception e) {
                 result = "Could not print: " + e.getMessage() + "\n\nCheck the printer is on, has paper, and no other app is using it. Then tap Print again.";
             }
-            final String text = result;
+            final String text = sent || count == 1 ? result : "File " + (at + 1) + " of " + count + ": " + result;
             final boolean ok = sent;
             ui.post(() -> {
                 printing = false;
-                printButton.setEnabled(true);
-                printButton.setAlpha(1f);
+                for (Button b : new Button[] {printButton, allButton}) {
+                    b.setEnabled(true);
+                    b.setAlpha(1f);
+                }
                 status.setText(text);
+                showAll();
                 if (ok && waiting) {
                     waiting = false;
-                    print();
+                    printNew();
                 } else if (ok && goBack) {
                     goBack = false;
                     moveTaskToBack(true);

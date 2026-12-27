@@ -41,6 +41,12 @@ final class Dots {
         return out;
     }
 
+    /** The first unused time, so slips arriving together do not replace each other. */
+    static long free(long time, java.util.function.LongPredicate taken) {
+        while (taken.test(time)) time++;
+        return time;
+    }
+
     /** How much to shrink a picture while opening it: a power of two that keeps it at least as wide as the paper. */
     static int sample(int wide, int target) {
         int by = 1;

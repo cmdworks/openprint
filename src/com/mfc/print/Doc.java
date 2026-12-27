@@ -23,7 +23,7 @@ import java.util.Arrays;
 /** Slips received (PDF, picture or the web app's dots), the newest kept so they can be printed again. */
 final class Doc {
     private static final int MAX_BYTES = 40_000_000; // a large phone photo
-    private static final int KEEP = 20;
+    static final int KEEP = 20;
     static final int MAX_PAGES = 100;
 
     private static File folder(Context c) {
@@ -40,7 +40,7 @@ final class Doc {
         return files;
     }
 
-    static File save(Context c, InputStream in) throws IOException {
+    static synchronized File save(Context c, InputStream in) throws IOException {
         File part = new File(c.getFilesDir(), "incoming");
         try (InputStream source = in; OutputStream out = new FileOutputStream(part)) {
             byte[] buf = new byte[16384];
@@ -50,7 +50,7 @@ final class Doc {
                 out.write(buf, 0, n);
             }
         }
-        File slip = new File(folder(c), String.valueOf(System.currentTimeMillis()));
+        File slip = new File(folder(c), String.valueOf(Dots.free(System.currentTimeMillis(), t -> new File(folder(c), String.valueOf(t)).exists())));
         if (!part.renameTo(slip)) throw new IOException("could not keep the slip");
         File[] all = recent(c);
         for (int i = KEEP; i < all.length; i++) all[i].delete();
