@@ -13,6 +13,7 @@ import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanResult;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -34,9 +35,12 @@ import android.widget.TextView;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.text.InputType;
 import android.text.SpannableString;
+import android.text.TextUtils;
+import android.util.TypedValue;
 import android.text.style.ForegroundColorSpan;
 import android.util.Base64;
 import android.view.Gravity;
@@ -57,7 +61,7 @@ import java.util.zip.GZIPInputStream;
 
 @SuppressLint("MissingPermission")
 public class MainActivity extends Activity {
-    static final int BLUE = 0xFF1557D6, INK = 0xFF111827, GREY = 0xFF6B7280, PAGE = 0xFFF1F3F6, LINE = 0xFFE5E7EB;
+    static final int BLUE = 0xFF1557D6, INK = 0xFF111827, GREY = 0xFF5B6472, PAGE = 0xFFF1F3F6, LINE = 0xFFE5E7EB;
     private static final int PRINTING = 1, CHOOSING = 2; // why permission was asked
     private static final int PRINT = 0, BILL = 1, RECENT = 2, SETTINGS = 3;
     private static final String[] TABS = {"Print", "Bill", "Recent", "Settings"};
@@ -67,7 +71,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private BillScreen bills;
     private ShopScreen shop;
-    private TextView subtitle, status, title;
+    private TextView heading, subtitle, status, title;
     private Button printButton, allButton;
     private LinearLayout pages, recentList, settingsList;
     private final View[] screens = new View[4];
@@ -100,9 +104,15 @@ public class MainActivity extends Activity {
 
         LinearLayout top = column();
         top.setBackgroundColor(Color.WHITE);
-        top.setPadding(dp(20), dp(12), dp(20), dp(12));
-        text(top, "MFC Print", 20, INK).setTypeface(Typeface.DEFAULT_BOLD);
-        subtitle = text(top, "", 14, GREY);
+        top.setPadding(dp(20), dp(12), dp(20), 0);
+        heading = text(top, "", 20, INK);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setSingleLine();
+        heading.setEllipsize(TextUtils.TruncateAt.END);
+        subtitle = text(top, "", 14, BLUE);
+        subtitle.setGravity(Gravity.CENTER_VERTICAL);
+        subtitle.setMinimumHeight(dp(48));
+        press(subtitle);
         subtitle.setOnClickListener(v -> choosePrinter());
         root.addView(top);
 
@@ -129,6 +139,7 @@ public class MainActivity extends Activity {
             TextView label = text(item, TABS[i], 12, GREY);
             label.setGravity(Gravity.CENTER);
             item.setOnClickListener(v -> show(which));
+            press(item);
             tabs[i] = item;
             nav.addView(item, new LinearLayout.LayoutParams(0, dp(62), 1));
         }
@@ -305,7 +316,8 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         String name = prefs.getString("name", null);
-        subtitle.setText(name == null ? "No printer chosen. Tap to choose." : name + "  \u00b7  " + (width() == 384 ? "58 mm" : "80 mm"));
+        heading.setText(BillStore.shop(this).getString("name", "MFC Print"));
+        subtitle.setText(name == null ? "Choose a printer \u203a" : name + "  \u00b7  " + (width() == 384 ? "58 mm" : "80 mm") + " \u203a");
         if (tab == PRINT) preview();
         else if (tab == BILL) bills.refresh();
         else if (tab == RECENT) recent();
@@ -351,7 +363,9 @@ public class MainActivity extends Activity {
         b.setTextSize(18);
         b.setTextColor(ink);
         b.setStateListAnimator(null);
-        b.setBackground(round(back, 14));
+        GradientDrawable shape = round(back, 14);
+        if (back == Color.WHITE) shape.setStroke(dp(1), ink); // or a white button vanishes into the page
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33808080), shape, null));
         b.setOnClickListener(on);
         return b;
     }
@@ -500,9 +514,10 @@ public class MainActivity extends Activity {
         TextView right = new TextView(this);
         right.setText(value);
         right.setTextSize(15);
-        right.setTextColor(BLUE);
+        right.setTextColor(GREY);
         row.addView(right);
         row.setOnClickListener(on);
+        press(row);
         into.addView(row);
     }
 
@@ -525,7 +540,8 @@ public class MainActivity extends Activity {
             if (i == chosen) option.setBackground(round(BLUE, 8));
             option.setSelected(i == chosen);
             option.setOnClickListener(v -> pick.at(index));
-            row.addView(option, new LinearLayout.LayoutParams(0, dp(40), 1));
+            press(option);
+            row.addView(option, new LinearLayout.LayoutParams(0, dp(48), 1));
         }
         LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, -2);
         at.bottomMargin = dp(12);
@@ -535,6 +551,12 @@ public class MainActivity extends Activity {
     // ---- Shared pieces ----
 
     int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    void press(View view) {
+        TypedValue ripple = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
+        view.setForeground(getDrawable(ripple.resourceId));
+    }
 
     GradientDrawable round(int colour, int radius) {
         GradientDrawable d = new GradientDrawable();
@@ -592,7 +614,8 @@ public class MainActivity extends Activity {
             zoom = Math.max(0.5f, Math.min(2.5f, zoom + step));
             preview();
         });
-        bar.addView(b, new LinearLayout.LayoutParams(dp(48), dp(44)));
+        press(b);
+        bar.addView(b, new LinearLayout.LayoutParams(dp(48), dp(48)));
     }
 
     private String[] needed() {

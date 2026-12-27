@@ -34,6 +34,7 @@ final class BillScreen {
     private Bill bill; // saved once it has a number, and then never changed
     private LinearLayout content;
     private Button share, print;
+    private TextView total;
     private File slip; // the last bill drawn for printing
     private String slipMade;
 
@@ -51,6 +52,17 @@ final class BillScreen {
         ScrollView scroll = new ScrollView(owner);
         scroll.addView(content);
         screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout sum = new LinearLayout(owner);
+        sum.setGravity(Gravity.CENTER_VERTICAL);
+        sum.setPadding(owner.dp(16), owner.dp(8), owner.dp(16), owner.dp(8));
+        sum.setBackground(owner.round(Color.WHITE, 14));
+        sum.addView(label("Total", 16, MainActivity.INK), new LinearLayout.LayoutParams(0, -2, 1));
+        total = label("", 28, MainActivity.INK);
+        total.setTypeface(Typeface.DEFAULT_BOLD);
+        sum.addView(total);
+        LinearLayout.LayoutParams above = new LinearLayout.LayoutParams(-1, -2);
+        above.topMargin = above.bottomMargin = owner.dp(8);
+        screen.addView(sum, above);
         LinearLayout buttons = new LinearLayout(owner);
         share = owner.button("Share", Color.WHITE, MainActivity.BLUE, v -> withShop(this::share));
         print = owner.button("Print", MainActivity.BLUE, Color.WHITE, v -> withShop(this::print));
@@ -83,6 +95,12 @@ final class BillScreen {
         }));
 
         LinearLayout card = owner.card(content);
+        if (bill.lines.isEmpty()) {
+            TextView empty = label("No items yet", 16, MainActivity.GREY);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, owner.dp(24), 0, owner.dp(8));
+            card.addView(empty);
+        }
         for (int i = 0; i < bill.lines.size(); i++) {
             final int at = i;
             Bill.Line line = bill.lines.get(i);
@@ -91,9 +109,12 @@ final class BillScreen {
             row.setMinimumHeight(owner.dp(52));
             row.addView(label(line.name + "\n" + Money.quantity(line.quantity) + " " + line.unit + " × " + Money.show(line.rate, false), 16, MainActivity.INK),
                 new LinearLayout.LayoutParams(0, -2, 1));
-            row.addView(label(Money.show(line.total(), true), 16, MainActivity.INK));
+            TextView amount = label(Money.show(line.total(), true), 16, MainActivity.INK);
+            amount.setTypeface(Typeface.DEFAULT_BOLD);
+            row.addView(amount);
             if (!saved) {
                 row.setOnClickListener(v -> editLine(at));
+                owner.press(row);
                 row.setContentDescription("Change " + line.name + ", " + Money.quantity(line.quantity) + " " + line.unit
                     + ", " + Money.show(line.total(), true) + " rupees");
             }
@@ -102,14 +123,13 @@ final class BillScreen {
         }
         if (!saved) {
             if (!bill.lines.isEmpty()) owner.divider(card);
-            card.addView(shop.link("+ Add item", () -> editLine(-1)));
+            TextView add = shop.link("+ Add item", () -> editLine(-1));
+            add.setGravity(Gravity.CENTER);
+            add.setTypeface(Typeface.DEFAULT_BOLD);
+            card.addView(add, new LinearLayout.LayoutParams(-1, owner.dp(52)));
         }
 
-        TextView total = label("TOTAL   ₹" + Money.show(bill.total(), true), 24, MainActivity.INK);
-        total.setTypeface(Typeface.DEFAULT_BOLD);
-        total.setGravity(Gravity.END);
-        total.setPadding(0, owner.dp(16), owner.dp(4), owner.dp(8));
-        content.addView(total);
+        total.setText("₹" + Money.show(bill.total(), true));
         if (saved) content.addView(shop.link("Copy to new bill", this::copy));
 
         for (Button b : new Button[] {share, print}) {

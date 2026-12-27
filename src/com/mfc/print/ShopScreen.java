@@ -250,6 +250,7 @@ final class ShopScreen {
         t.setMinHeight(owner.dp(48));
         t.setMinWidth(owner.dp(48));
         t.setOnClickListener(v -> on.run());
+        owner.press(t);
         return t;
     }
 
