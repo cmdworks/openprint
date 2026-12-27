@@ -15,15 +15,29 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Arrays;
 
-/** The last slip received (a PDF or a picture), kept so it can be printed again. */
+/** Slips received (PDF, picture or the web app's dots), the newest kept so they can be printed again. */
 final class Doc {
     private static final int MAX_BYTES = 8_000_000;
+    private static final int KEEP = 20;
     static final int MAX_PAGES = 100;
 
-    static File file(Context c) { return new File(c.getFilesDir(), "last-slip"); }
+    private static File folder(Context c) {
+        File dir = new File(c.getFilesDir(), "slips");
+        dir.mkdirs();
+        return dir;
+    }
 
-    static void save(Context c, InputStream in) throws IOException {
+    /** Newest first; each name is the time it arrived. */
+    static File[] recent(Context c) {
+        File[] files = folder(c).listFiles();
+        if (files == null) return new File[0];
+        Arrays.sort(files, (a, b) -> b.getName().compareTo(a.getName()));
+        return files;
+    }
+
+    static File save(Context c, InputStream in) throws IOException {
         File part = new File(c.getFilesDir(), "incoming");
         try (InputStream source = in; OutputStream out = new FileOutputStream(part)) {
             byte[] buf = new byte[16384];
@@ -33,7 +47,11 @@ final class Doc {
                 out.write(buf, 0, n);
             }
         }
-        if (!part.renameTo(file(c))) throw new IOException("could not keep the slip");
+        File slip = new File(folder(c), String.valueOf(System.currentTimeMillis()));
+        if (!part.renameTo(slip)) throw new IOException("could not keep the slip");
+        File[] all = recent(c);
+        for (int i = KEEP; i < all.length; i++) all[i].delete();
+        return slip;
     }
 
     private static boolean isPdf(File f) throws IOException {
@@ -76,8 +94,7 @@ final class Doc {
      * Draws each page at the printer's own width.
      * @return true if a page is much wider than a slip (an A4 page), so its text will be tiny.
      */
-    static boolean render(Context c, int width, int limit, Page to) throws IOException {
-        File f = file(c);
+    static boolean render(File f, int width, int limit, Page to) throws IOException {
         if (isDots(f)) {
             renderDots(f, width, limit, to);
             return false;

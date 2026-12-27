@@ -35,23 +35,34 @@ import android.view.Gravity;
 import android.widget.HorizontalScrollView;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import android.widget.FrameLayout;
+import android.widget.Switch;
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
 
 @SuppressLint("MissingPermission")
 public class MainActivity extends Activity {
-    private static final int BLUE = 0xFF1557D6, INK = 0xFF111827, GREY = 0xFF6B7280, PAGE = 0xFFF1F3F6;
-    private static final String[] DARKNESS = {"Light", "Normal", "Dark"};
+    private static final int BLUE = 0xFF1557D6, INK = 0xFF111827, GREY = 0xFF6B7280, PAGE = 0xFFF1F3F6, LINE = 0xFFE5E7EB;
+    private static final int PRINT = 0, RECENT = 1, SETTINGS = 2;
+    private static final String[] TABS = {"Print", "Recent", "Settings"};
+    private static final int[] ICONS = {R.drawable.ic_print, R.drawable.ic_recent, R.drawable.ic_settings};
     private static final int[] THRESHOLD = {130, 165, 205};
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
-    private TextView printerRow, paperRow, darkRow, copiesRow, autoRow, testRow, status, title;
+    private TextView subtitle, status, title;
     private Button printButton;
-    private LinearLayout pages;
+    private LinearLayout pages, recentList, settingsList;
+    private final View[] screens = new View[3];
+    private final LinearLayout[] tabs = new LinearLayout[3];
+    private int tab = PRINT;
+    private File current; // the slip on the Print tab; null shows the test slip
     private boolean printing;
-    private boolean showTest;
     private boolean waiting; // a slip arrived while another was printing
     private boolean goBack; // return to the web page once its slip has printed
     private float zoom = 1f;
@@ -59,61 +70,65 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("printer", MODE_PRIVATE);
-        getWindow().setStatusBarColor(PAGE);
+        getWindow().setStatusBarColor(Color.WHITE);
+        getWindow().setNavigationBarColor(Color.WHITE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
 
-        LinearLayout page = column();
-        page.setPadding(dp(16), dp(12), dp(16), dp(16));
+        LinearLayout root = column();
+        root.setBackgroundColor(PAGE);
+        root.setFitsSystemWindows(true);
 
-        TextView heading = text(page, "MFC Print", 22, INK);
-        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout top = column();
+        top.setBackgroundColor(Color.WHITE);
+        top.setPadding(dp(20), dp(12), dp(20), dp(12));
+        text(top, "MFC Print", 20, INK).setTypeface(Typeface.DEFAULT_BOLD);
+        subtitle = text(top, "", 14, GREY);
+        subtitle.setOnClickListener(v -> choosePrinter());
+        root.addView(top);
 
-        LinearLayout preview = card(page);
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        title = new TextView(this);
-        title.setTextColor(GREY);
-        bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        zoomButton(bar, "\u2212", -0.25f);
-        zoomButton(bar, "+", 0.25f);
-        preview.addView(bar);
-        pages = column();
-        HorizontalScrollView across = new HorizontalScrollView(this);
-        across.addView(pages);
-        preview.addView(across);
+        FrameLayout body = new FrameLayout(this);
+        screens[PRINT] = printScreen();
+        recentList = column();
+        screens[RECENT] = scrolling(recentList);
+        settingsList = column();
+        screens[SETTINGS] = scrolling(settingsList);
+        for (View screen : screens) body.addView(screen);
+        root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        printButton = new Button(this);
-        printButton.setText("Print");
-        printButton.setAllCaps(false);
-        printButton.setTextSize(18);
-        printButton.setTextColor(Color.WHITE);
-        printButton.setBackground(round(BLUE, 12));
-        printButton.setOnClickListener(v -> print());
-        LinearLayout.LayoutParams big = new LinearLayout.LayoutParams(-1, dp(56));
-        big.topMargin = dp(12);
-        page.addView(printButton, big);
-        status = text(page, "", 15, INK);
-        status.setPadding(0, dp(8), 0, 0);
+        divider(root);
+        LinearLayout nav = new LinearLayout(this);
+        nav.setBackgroundColor(Color.WHITE);
+        for (int i = 0; i < TABS.length; i++) {
+            final int which = i;
+            LinearLayout item = column();
+            item.setGravity(Gravity.CENTER);
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(ICONS[i]);
+            item.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            TextView label = text(item, TABS[i], 12, GREY);
+            label.setGravity(Gravity.CENTER);
+            item.setOnClickListener(v -> show(which));
+            tabs[i] = item;
+            nav.addView(item, new LinearLayout.LayoutParams(0, dp(62), 1));
+        }
+        root.addView(nav);
+        setContentView(root);
 
-        LinearLayout options = card(page);
-        printerRow = row(options, v -> choosePrinter());
-        paperRow = row(options, v -> set(e -> e.putInt("width", width() == 384 ? 576 : 384)));
-        darkRow = row(options, v -> set(e -> e.putInt("dark", (dark() + 1) % 3)));
-        copiesRow = row(options, v -> set(e -> e.putInt("copies", copies() % 3 + 1)));
-        autoRow = row(options, v -> set(e -> e.putBoolean("auto", !prefs.getBoolean("auto", false))));
-        testRow = row(options, v -> {
-            showTest = !showTest || !Doc.file(this).exists();
-            settings();
-        });
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(PAGE);
-        scroll.setFitsSystemWindows(true);
-        scroll.addView(page);
-        setContentView(scroll);
-        settings();
+        File[] slips = Doc.recent(this);
+        current = slips.length > 0 ? slips[0] : null;
+        show(state == null ? PRINT : state.getInt("tab", PRINT));
         askPermissions();
         if (state == null) receive(getIntent());
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt("tab", tab);
+    }
+
+    @Override public void onBackPressed() {
+        if (tab != PRINT) show(PRINT);
+        else super.onBackPressed();
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -127,13 +142,13 @@ public class MainActivity extends Activity {
         String action = intent == null ? null : intent.getAction();
         try {
             if (Intent.ACTION_VIEW.equals(action)) {
-                String pdf = intent.getStringExtra("gz");
-                if (pdf == null) return;
-                Doc.save(this, new GZIPInputStream(new ByteArrayInputStream(Base64.decode(pdf, Base64.DEFAULT))));
+                String data = intent.getStringExtra("gz");
+                if (data == null) return;
+                current = Doc.save(this, new GZIPInputStream(new ByteArrayInputStream(Base64.decode(data, Base64.DEFAULT))));
             } else if (Intent.ACTION_SEND.equals(action)) {
                 Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
                 if (uri == null) return;
-                Doc.save(this, getContentResolver().openInputStream(uri));
+                current = Doc.save(this, getContentResolver().openInputStream(uri));
             } else {
                 return;
             }
@@ -141,9 +156,8 @@ public class MainActivity extends Activity {
             status.setText("Could not open the slip: " + e.getMessage());
             return;
         }
-        showTest = false;
         status.setText("");
-        settings();
+        show(PRINT);
         if (prefs.getBoolean("auto", false) && prefs.getString("address", null) != null) {
             goBack = Intent.ACTION_VIEW.equals(action);
             if (printing) waiting = true;
@@ -154,7 +168,6 @@ public class MainActivity extends Activity {
     private int width() { return prefs.getInt("width", 576); }
     private int dark() { return prefs.getInt("dark", 1); }
     private int copies() { return prefs.getInt("copies", 1); }
-    private boolean test() { return showTest || !Doc.file(this).exists(); }
 
     private interface Change { void apply(SharedPreferences.Editor e); }
 
@@ -162,50 +175,229 @@ public class MainActivity extends Activity {
         SharedPreferences.Editor e = prefs.edit();
         change.apply(e);
         e.apply();
-        settings();
+        refresh();
     }
 
-    private void settings() {
-        line(printerRow, "Printer", prefs.getString("name", "Choose"));
-        line(paperRow, "Paper", width() == 384 ? "58 mm" : "80 mm");
-        line(darkRow, "Darkness", DARKNESS[dark()]);
-        line(copiesRow, "Copies", String.valueOf(copies()));
-        line(autoRow, "Print as soon as a slip arrives", prefs.getBoolean("auto", false) ? "On" : "Off");
-        line(testRow, test() && Doc.file(this).exists() ? "Back to the last slip" : "Test slip", "Show");
-        preview();
+    private void show(int which) {
+        tab = which;
+        for (int i = 0; i < screens.length; i++) {
+            screens[i].setVisibility(i == which ? View.VISIBLE : View.GONE);
+            int colour = i == which ? BLUE : GREY;
+            ((ImageView) tabs[i].getChildAt(0)).setColorFilter(colour);
+            TextView label = (TextView) tabs[i].getChildAt(1);
+            label.setTextColor(colour);
+            label.setTypeface(i == which ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            tabs[i].setSelected(i == which);
+        }
+        refresh();
+    }
+
+    private void refresh() {
+        String name = prefs.getString("name", null);
+        subtitle.setText(name == null ? "No printer chosen. Tap to choose." : name + "  \u00b7  " + (width() == 384 ? "58 mm" : "80 mm"));
+        if (tab == PRINT) preview();
+        else if (tab == RECENT) recent();
+        else settings();
+    }
+
+    // ---- Print tab ----
+
+    private View printScreen() {
+        LinearLayout screen = column();
+        screen.setPadding(dp(16), 0, dp(16), dp(12));
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        title = new TextView(this);
+        title.setTextColor(GREY);
+        bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        zoomButton(bar, "\u2212", -0.25f);
+        zoomButton(bar, "+", 0.25f);
+        screen.addView(bar);
+
+        pages = column();
+        HorizontalScrollView across = new HorizontalScrollView(this);
+        across.addView(pages);
+        ScrollView down = new ScrollView(this);
+        down.addView(across);
+        screen.addView(down, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        status = text(screen, "", 14, INK);
+        status.setPadding(0, dp(6), 0, dp(6));
+        printButton = new Button(this);
+        printButton.setText("Print");
+        printButton.setAllCaps(false);
+        printButton.setTextSize(18);
+        printButton.setTextColor(Color.WHITE);
+        printButton.setStateListAnimator(null);
+        printButton.setBackground(round(BLUE, 14));
+        printButton.setOnClickListener(v -> print());
+        screen.addView(printButton, new LinearLayout.LayoutParams(-1, dp(54)));
+        return screen;
     }
 
     private void preview() {
         pages.removeAllViews();
-        final int screen = getResources().getDisplayMetrics().widthPixels - dp(64);
-        final int shown = (int) (screen * zoom);
+        final int shown = (int) ((getResources().getDisplayMetrics().widthPixels - dp(32)) * zoom);
         final Doc.Page add = bmp -> {
             ImageView image = new ImageView(this);
             image.setImageBitmap(bmp);
             image.setScaleType(ImageView.ScaleType.FIT_XY);
-            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(shown, shown * bmp.getHeight() / bmp.getWidth());
-            at.topMargin = dp(8);
+            image.setBackgroundColor(Color.WHITE);
+            image.setPadding(dp(10), dp(12), dp(10), dp(12));
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(shown, (shown - dp(20)) * bmp.getHeight() / bmp.getWidth() + dp(24));
+            at.bottomMargin = dp(10);
             pages.addView(image, at);
         };
-        if (test()) {
+        if (current == null) {
             title.setText("Test slip");
             add.draw(Slip.test(width()));
             return;
         }
         try {
-            boolean large = Doc.render(this, width(), 10, add);
-            title.setText(large ? "Large page: text will be small. Choose Thermal in the web app." : "Last slip");
+            boolean large = Doc.render(current, width(), 10, add);
+            title.setText(large ? "Large page: text will be small" : "Slip from " + when(current));
         } catch (Exception e) {
             title.setText("Could not show the slip: " + e.getMessage());
         }
     }
 
+    // ---- Recent tab ----
+
+    private static String when(File slip) {
+        try {
+            return new SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(new Date(Long.parseLong(slip.getName())));
+        } catch (NumberFormatException e) {
+            return "earlier";
+        }
+    }
+
+    private void recent() {
+        recentList.removeAllViews();
+        File[] slips = Doc.recent(this);
+        if (slips.length == 0) {
+            TextView empty = text(recentList, "Nothing printed yet.\n\nSlips you send from the web app appear here, so you can print them again.", 15, GREY);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(24), dp(64), dp(24), 0);
+            return;
+        }
+        LinearLayout list = card(recentList);
+        for (int i = 0; i < slips.length; i++) {
+            final File slip = slips[i];
+            if (i > 0) divider(list);
+            item(list, when(slip), "Open \u203a", v -> {
+                current = slip;
+                status.setText("");
+                show(PRINT);
+            });
+        }
+        TextView clear = text(recentList, "Clear list", 15, BLUE);
+        clear.setGravity(Gravity.CENTER);
+        clear.setPadding(0, dp(16), 0, dp(16));
+        clear.setOnClickListener(v -> new AlertDialog.Builder(this)
+            .setMessage("Remove all saved slips from this phone?")
+            .setPositiveButton("Remove", (d, w) -> {
+                for (File slip : Doc.recent(this)) slip.delete();
+                current = null;
+                recent();
+            })
+            .setNegativeButton("Cancel", null)
+            .show());
+    }
+
+    // ---- Settings tab ----
+
+    private void settings() {
+        settingsList.removeAllViews();
+        LinearLayout printer = section("Printer");
+        item(printer, "Printer", prefs.getString("name", "Choose") + " \u203a", v -> choosePrinter());
+        divider(printer);
+        item(printer, "Test slip", "Show \u203a", v -> {
+            current = null;
+            status.setText("");
+            show(PRINT);
+        });
+
+        LinearLayout paper = section("Slip");
+        choice(paper, "Paper width", new String[] {"58 mm", "80 mm"}, width() == 384 ? 0 : 1, i -> set(e -> e.putInt("width", i == 0 ? 384 : 576)));
+        divider(paper);
+        choice(paper, "Darkness", new String[] {"Light", "Normal", "Dark"}, dark(), i -> set(e -> e.putInt("dark", i)));
+        divider(paper);
+        choice(paper, "Copies", new String[] {"1", "2", "3"}, copies() - 1, i -> set(e -> e.putInt("copies", i + 1)));
+
+        LinearLayout web = section("From the web app");
+        Switch auto = new Switch(this);
+        auto.setText("Print as soon as a slip arrives");
+        auto.setTextSize(16);
+        auto.setTextColor(INK);
+        auto.setPadding(0, dp(14), 0, dp(14));
+        auto.setChecked(prefs.getBoolean("auto", false));
+        auto.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("auto", on).apply());
+        web.addView(auto, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView version = text(settingsList, "Version 0.3", 12, GREY);
+        version.setGravity(Gravity.CENTER);
+        version.setPadding(0, dp(20), 0, dp(20));
+    }
+
+    private LinearLayout section(String name) {
+        TextView label = text(settingsList, name, 13, GREY);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setPadding(dp(4), dp(16), 0, 0);
+        return card(settingsList);
+    }
+
+    private void item(LinearLayout into, String label, String value, View.OnClickListener on) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(52));
+        TextView left = new TextView(this);
+        left.setText(label);
+        left.setTextSize(16);
+        left.setTextColor(INK);
+        row.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView right = new TextView(this);
+        right.setText(value);
+        right.setTextSize(15);
+        right.setTextColor(BLUE);
+        row.addView(right);
+        row.setOnClickListener(on);
+        into.addView(row);
+    }
+
+    private interface Pick { void at(int index); }
+
+    /** A row of buttons with one filled in, so every choice is visible. */
+    private void choice(LinearLayout into, String label, String[] options, int chosen, Pick pick) {
+        TextView name = text(into, label, 16, INK);
+        name.setPadding(0, dp(12), 0, dp(8));
+        LinearLayout row = new LinearLayout(this);
+        row.setBackground(round(PAGE, 10));
+        row.setPadding(dp(3), dp(3), dp(3), dp(3));
+        for (int i = 0; i < options.length; i++) {
+            final int index = i;
+            TextView option = new TextView(this);
+            option.setText(options[i]);
+            option.setTextSize(15);
+            option.setGravity(Gravity.CENTER);
+            option.setTextColor(i == chosen ? Color.WHITE : INK);
+            if (i == chosen) option.setBackground(round(BLUE, 8));
+            option.setSelected(i == chosen);
+            option.setOnClickListener(v -> pick.at(index));
+            row.addView(option, new LinearLayout.LayoutParams(0, dp(40), 1));
+        }
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, -2);
+        at.bottomMargin = dp(12);
+        into.addView(row, at);
+    }
+
+    // ---- Shared pieces ----
+
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
-    private static GradientDrawable round(int colour, float radius) {
+    private GradientDrawable round(int colour, int radius) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(colour);
-        d.setCornerRadius(radius * 3);
+        d.setCornerRadius(dp(radius));
         return d;
     }
 
@@ -215,14 +407,27 @@ public class MainActivity extends Activity {
         return l;
     }
 
+    private ScrollView scrolling(LinearLayout content) {
+        content.setPadding(dp(16), 0, dp(16), dp(16));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        return scroll;
+    }
+
     private LinearLayout card(LinearLayout into) {
         LinearLayout card = column();
-        card.setBackground(round(Color.WHITE, 12));
-        card.setPadding(dp(16), dp(8), dp(16), dp(8));
+        card.setBackground(round(Color.WHITE, 14));
+        card.setPadding(dp(16), dp(2), dp(16), dp(2));
         LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, -2);
-        at.topMargin = dp(12);
+        at.topMargin = dp(8);
         into.addView(card, at);
         return card;
+    }
+
+    private void divider(LinearLayout into) {
+        View line = new View(this);
+        line.setBackgroundColor(LINE);
+        into.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2)));
     }
 
     private TextView text(LinearLayout into, String value, int size, int colour) {
@@ -232,19 +437,6 @@ public class MainActivity extends Activity {
         t.setTextColor(colour);
         into.addView(t);
         return t;
-    }
-
-    private TextView row(LinearLayout into, View.OnClickListener on) {
-        TextView t = text(into, "", 16, INK);
-        t.setPadding(0, dp(14), 0, dp(14));
-        t.setOnClickListener(on);
-        return t;
-    }
-
-    private static void line(TextView row, String label, String value) {
-        SpannableString s = new SpannableString(label + ":  " + value + "  \u203a");
-        s.setSpan(new ForegroundColorSpan(BLUE), label.length() + 1, s.length(), 0);
-        row.setText(s);
     }
 
     private void zoomButton(LinearLayout bar, String label, float step) {
@@ -258,7 +450,7 @@ public class MainActivity extends Activity {
             zoom = Math.max(0.5f, Math.min(2.5f, zoom + step));
             preview();
         });
-        bar.addView(b, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        bar.addView(b, new LinearLayout.LayoutParams(dp(48), dp(44)));
     }
 
     private String[] needed() {
@@ -317,7 +509,7 @@ public class MainActivity extends Activity {
                 prefs.edit().putString("address", devices.get(i).getAddress())
                     .putString("name", devices.get(i).getName()).putBoolean("le", le.get(i)).apply();
                 status.setText("");
-                settings();
+                refresh();
             })
             .setOnDismissListener(dialog -> { if (scanner != null && a.isEnabled()) scanner.stopScan(found); })
             .show();
@@ -334,7 +526,7 @@ public class MainActivity extends Activity {
         }
         final BluetoothDevice device = a.getRemoteDevice(address);
         final boolean le = prefs.getBoolean("le", false);
-        final boolean test = test();
+        final File slipFile = current;
         final int width = width(), threshold = THRESHOLD[dark()], copies = copies();
         printing = true;
         printButton.setEnabled(false);
@@ -351,8 +543,8 @@ public class MainActivity extends Activity {
                     Slip.raster(slip, bmp, threshold);
                     slip.write(0x1B); slip.write('d'); slip.write(4); // feed, to tear off
                 };
-                if (test) add.draw(Slip.test(width));
-                else Doc.render(this, width, Doc.MAX_PAGES, add);
+                if (slipFile == null) add.draw(Slip.test(width));
+                else Doc.render(slipFile, width, Doc.MAX_PAGES, add);
                 ByteArrayOutputStream job = new ByteArrayOutputStream();
                 job.write(0x1B); job.write('@');
                 for (int i = 0; i < copies; i++) slip.writeTo(job);
