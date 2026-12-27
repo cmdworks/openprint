@@ -7,7 +7,10 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TimeZone;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -124,6 +127,20 @@ final class BillStore extends SQLiteOpenHelper {
             }
         }
         return all;
+    }
+
+    /** Each day's totals, from the columns alone, so a long history stays quick. */
+    synchronized Map<Long, Totals> days(TimeZone zone) {
+        Map<Long, Totals> days = new HashMap<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT time, total, paid, cancelled FROM bills", null)) {
+            while (c.moveToNext()) {
+                long day = Totals.day(c.getLong(0), zone);
+                Totals t = days.get(day);
+                if (t == null) days.put(day, t = new Totals());
+                t.add(c.getLong(1), c.getString(2), c.getInt(3) != 0);
+            }
+        }
+        return days;
     }
 
     /** Keeps a saved bill's payment and cancellation; its items never change. */

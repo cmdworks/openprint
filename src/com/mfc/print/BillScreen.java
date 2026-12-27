@@ -83,6 +83,9 @@ final class BillScreen {
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView number = label("Bill " + (saved ? bill.number : store.next()), 18, MainActivity.INK);
         head.addView(number, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView history = shop.link("History", () -> new HistoryScreen(owner).show(this::open));
+        history.setPadding(0, 0, owner.dp(20), 0);
+        head.addView(history);
         head.addView(shop.link("New bill", this::askNew));
         content.addView(head);
 
@@ -162,7 +165,19 @@ final class BillScreen {
 
     /** Starts a new bill unless one is half written. */
     void fresh() {
-        if (bill.number != 0) start(new Bill());
+        if (bill.number != 0) start(parked());
+    }
+
+    /** A saved bill from the history. An unfinished one stays kept, and "New bill" brings it back. */
+    void open(Bill saved) {
+        bill = saved;
+        refresh();
+    }
+
+    /** The unfinished bill left behind when a saved one was opened, or an empty one. */
+    private Bill parked() {
+        Bill draft = store.draft();
+        return draft.number == 0 ? draft : new Bill();
     }
 
     private void start(Bill next) {
@@ -173,7 +188,7 @@ final class BillScreen {
 
     private void askNew() {
         if (bill.number != 0 || bill.lines.isEmpty()) {
-            start(new Bill());
+            start(bill.number != 0 ? parked() : new Bill());
             return;
         }
         new AlertDialog.Builder(owner)
@@ -196,6 +211,15 @@ final class BillScreen {
     }
 
     private void copy() {
+        if (parked().lines.isEmpty()) replaceWithCopy();
+        else new AlertDialog.Builder(owner)
+            .setMessage("Replace the unfinished bill with this copy?")
+            .setPositiveButton("Replace", (d, w) -> replaceWithCopy())
+            .setNegativeButton("Keep", null)
+            .show();
+    }
+
+    private void replaceWithCopy() {
         Bill next = new Bill();
         next.customer = bill.customer;
         next.lines.addAll(bill.lines);
