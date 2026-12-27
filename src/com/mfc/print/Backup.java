@@ -41,6 +41,11 @@ final class Backup {
         byte[] logo = new byte[0]; // a PNG, or empty
     }
 
+    /** The preferences a backup may set; anything else in a file is ignored. */
+    static boolean shopKey(String key) {
+        return key.matches("name|address|phone|upi|closing|style|(simple|table|small)\\.(heading|closing|logo|contact|customer|qr)");
+    }
+
     static void write(OutputStream to, Data data) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(bytes);
@@ -72,6 +77,7 @@ final class Backup {
         CRC32 crc = new CRC32();
         crc.update(bytes.toByteArray());
         out.writeInt((int) crc.getValue());
+        if (bytes.size() > LARGEST) throw new IOException("There is too much for one backup file.");
         bytes.writeTo(to);
     }
 

@@ -186,6 +186,7 @@ final class BillStore extends SQLiteOpenHelper {
         SharedPreferences.Editor shop = shop(context).edit().clear().putBoolean("asked", true);
         for (Map.Entry<String, String> e : data.shop.entrySet()) {
             String key = e.getKey();
+            if (!Backup.shopKey(key)) continue;
             if (key.endsWith(".logo") || key.endsWith(".contact") || key.endsWith(".customer") || key.endsWith(".qr"))
                 shop.putBoolean(key, e.getValue().equals("true"));
             else shop.putString(key, e.getValue());

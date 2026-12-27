@@ -8,6 +8,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.UncheckedIOException;
+import java.io.OutputStream;
+import java.io.FileOutputStream;
+import java.io.BufferedOutputStream;
+import android.graphics.Bitmap;
 import java.io.IOException;
 
 /** Prints a saved slip on the chosen printer. Call from a background thread. */
@@ -24,7 +29,13 @@ final class Printer {
         String address = prefs.getString("address", null);
         if (address == null) throw new Exception("no printer chosen. Open MFC Print and choose one.");
         if (type(prefs).equals("ipp")) { // an office inkjet or laser: whole A4 pages, not a roll
-            Ipp.print(address, "MFC Print", a4(slip, copies));
+            File pages = File.createTempFile("pages", ".ras", c.getCacheDir());
+            try {
+                a4(slip, pages);
+                Ipp.print(address, "MFC Print", pages, copies);
+            } finally {
+                pages.delete();
+            }
             return false; // taken, but whether paper came out is not known
         }
         final int dark = prefs.getInt("dark", 1);
@@ -44,31 +55,32 @@ final class Printer {
 
     private static final int DPI = 300, A4_WIDE = 2480, A4_TALL = 3508, EDGE = 90;
 
-    /** The slip as PWG Raster: a receipt stays 80 mm wide, anything else fills the page. */
-    private static byte[] a4(File slip, int copies) throws Exception {
-        ByteArrayOutputStream pages = new ByteArrayOutputStream();
-        Doc.render(slip, Doc.isDots(slip) ? 945 : 2300, Doc.MAX_PAGES, (bmp, photo) -> {
-            int wide = bmp.getWidth(), body = A4_TALL - 2 * EDGE, left = (A4_WIDE - wide) / 2;
-            int[] px = new int[wide];
-            for (int from = 0; from < bmp.getHeight(); from += body) { // a long slip runs on to more pages
-                final int top = from, tall = Math.min(body, bmp.getHeight() - from);
-                try {
-                    Raster.page(pages, A4_WIDE, A4_TALL, DPI, (y, line) -> {
-                        java.util.Arrays.fill(line, (byte) 255);
-                        if (y < EDGE || y >= EDGE + tall) return;
-                        bmp.getPixels(px, 0, wide, 0, top + y - EDGE, wide, 1);
-                        for (int x = 0; x < wide; x++) line[left + x] = (byte) Dots.grey(px[x]);
-                    });
-                } catch (IOException impossible) {
-                    throw new IllegalStateException(impossible); // writing to memory
+    /** Writes the slip as PWG Raster pages: a receipt stays 80 mm wide and runs on, anything else fits one sheet a page. */
+    private static void a4(File slip, File into) throws Exception {
+        final boolean receipt = Doc.isDots(slip);
+        final int body = A4_TALL - 2 * EDGE;
+        try (OutputStream out = new BufferedOutputStream(new FileOutputStream(into))) {
+            Doc.render(slip, receipt ? 945 : 2300, Doc.MAX_PAGES, (drawn, photo) -> {
+                Bitmap bmp = receipt || drawn.getHeight() <= body ? drawn
+                    : Bitmap.createScaledBitmap(drawn, Math.max(1, drawn.getWidth() * body / drawn.getHeight()), body, true);
+                int wide = bmp.getWidth(), left = (A4_WIDE - wide) / 2;
+                int[] px = new int[wide];
+                for (int from = 0; from < bmp.getHeight(); from += body) {
+                    final int top = from, tall = Math.min(body, bmp.getHeight() - from);
+                    try {
+                        Raster.page(out, A4_WIDE, A4_TALL, DPI, (y, line) -> {
+                            java.util.Arrays.fill(line, (byte) 255);
+                            if (y < EDGE || y >= EDGE + tall) return;
+                            bmp.getPixels(px, 0, wide, 0, top + y - EDGE, wide, 1);
+                            for (int x = 0; x < wide; x++) line[left + x] = (byte) Dots.grey(px[x]);
+                        });
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e); // the phone is full
+                    }
                 }
-            }
-        });
-        if (pages.size() == 0) throw new Job.Problem("There is nothing to print on this slip.");
-        ByteArrayOutputStream job = new ByteArrayOutputStream();
-        job.write(Raster.START);
-        for (int i = 0; i < copies; i++) pages.writeTo(job);
-        return job.toByteArray();
+            });
+        }
+        if (into.length() == 0) throw new Job.Problem("There is nothing to print on this slip.");
     }
 
     /** "ipp", "bt", "le", "net" or "usb". Printers chosen before version 0.6 saved only whether they were LE. */

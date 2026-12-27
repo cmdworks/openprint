@@ -299,6 +299,11 @@ public class Tests {
                 throw new AssertionError("a bad item was taken");
             } catch (IllegalArgumentException expected) { }
         }
+        try {
+            new Item(0, "Rohu", "sack", 100);
+            throw new AssertionError("an unknown unit was taken");
+        } catch (IllegalArgumentException expected) { }
+        check(Backup.shopKey("name") && Backup.shopKey("table.qr") && !Backup.shopKey("asked") && !Backup.shopKey("x.qr"), "shop keys");
         check(Item.matches("Rohu (large)", "rohu") && Item.matches("Rohu", " ") && !Item.matches("Katla", "rohu"), "search");
     }
 
@@ -371,6 +376,13 @@ public class Tests {
         final int[] answer = {0};
         com.sun.net.httpserver.HttpServer printer = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
         printer.createContext("/ipp/print", x -> {
+            if (x.getRequestURI().getPath().equals("/ipp/print") && answer[0] == 0x0406) {
+                byte[] no = {2, 0, 4, 6, 0, 0, 0, 1, 3};
+                x.sendResponseHeaders(200, no.length);
+                x.getResponseBody().write(no);
+                x.close();
+                return;
+            }
             got.reset();
             byte[] piece = new byte[4096];
             for (int n; (n = x.getRequestBody().read(piece)) >= 0; ) got.write(piece, 0, n);
@@ -379,23 +391,36 @@ public class Tests {
             x.getResponseBody().write(reply);
             x.close();
         });
+        printer.createContext("/ipp/printer", x -> {
+            byte[] piece = new byte[4096];
+            while (x.getRequestBody().read(piece) >= 0) { }
+            byte[] ok = {2, 0, 0, 0, 0, 0, 0, 1, 3};
+            x.sendResponseHeaders(200, ok.length);
+            x.getResponseBody().write(ok);
+            x.close();
+        });
         printer.start();
+        java.io.File pages = java.io.File.createTempFile("pages", ".ras");
+        java.nio.file.Files.write(pages.toPath(), new byte[] {42, 43});
         try {
             String at = "127.0.0.1:" + printer.getAddress().getPort();
-            Ipp.print(at, "slip", new byte[] {'R', 'a', 'S', '2', 42});
+            Ipp.print(at, "slip", pages, 2);
             byte[] sent = got.toByteArray();
             check(sent[0] == 2 && sent[1] == 0 && sent[3] == 2, "Print-Job");
             String all = new String(sent, "ISO-8859-1");
-            check(all.contains("ipp://" + at + "/ipp/print") && all.contains("image/pwg-raster") && all.endsWith("RaS2*"), "request");
+            check(all.contains("ipp://" + at + "/ipp/print") && all.contains("image/pwg-raster") && all.endsWith("RaS2*+*+"), "request");
+            answer[0] = 0x0406;
+            Ipp.print(at, "slip", pages, 1); // moves on to /ipp/printer
             answer[0] = 0x040a;
             try {
-                Ipp.print(at, "slip", new byte[1]);
+                Ipp.print(at, "slip", pages, 1);
                 throw new AssertionError("a refusal was not noticed");
             } catch (Job.Problem e) {
                 check(e.getMessage().contains("format"), e.getMessage());
             }
         } finally {
             printer.stop(0);
+            pages.delete();
         }
     }
 }

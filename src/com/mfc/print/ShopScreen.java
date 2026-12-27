@@ -12,6 +12,8 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -238,17 +240,31 @@ final class ShopScreen {
         }
     }
 
-    private void restore(Uri from) throws IOException {
+    /** @return what to tell the shopkeeper. */
+    private String restore(Uri from) throws IOException {
         Backup.Data data;
         try (InputStream in = owner.getContentResolver().openInputStream(from)) {
             data = Backup.read(in);
         }
         owner.store.restore(data);
+        // The bills are in by now, so a logo that fails must not read as "nothing was restored".
         File logo = new File(owner.getFilesDir(), "logo.png");
-        if (data.logo.length == 0) logo.delete();
-        else try (OutputStream out = new FileOutputStream(logo)) {
-            out.write(data.logo);
+        if (data.logo.length == 0) {
+            logo.delete();
+            return "Restored.";
         }
+        BitmapFactory.Options size = new BitmapFactory.Options();
+        size.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data.logo, 0, data.logo.length, size);
+        if (size.outWidth > 0 && size.outWidth <= 576 && size.outHeight <= 400) {
+            try (OutputStream out = new FileOutputStream(logo)) {
+                out.write(data.logo);
+                return "Restored.";
+            } catch (IOException e) {
+                logo.delete();
+            }
+        }
+        return "Restored, but the logo could not be saved. Choose it again in Shop details.";
     }
 
     boolean result(int request, int result, Intent data) {
@@ -259,14 +275,18 @@ final class ShopScreen {
             new Thread(() -> {
                 String done;
                 try {
-                    if (request == SAVE) backup(from);
-                    else restore(from);
-                    done = request == SAVE ? "Backup saved." : "Restored.";
+                    if (request == SAVE) {
+                        backup(from);
+                        done = "Backup saved.";
+                    } else {
+                        done = restore(from);
+                    }
                 } catch (Exception | OutOfMemoryError e) {
-                    done = (request == SAVE ? "Could not save the backup. " : "Nothing was restored. ") + e.getMessage();
+                    done = (request == SAVE ? "Could not save the backup. " : "Nothing was restored. ") + (e.getMessage() == null ? "The file is damaged, or the phone is out of space." : e.getMessage());
                 }
                 final String text = done;
                 owner.runOnUiThread(() -> {
+                    if (owner.isFinishing() || owner.isDestroyed()) return;
                     owner.refresh();
                     new AlertDialog.Builder(owner).setMessage(text).setPositiveButton("OK", null).show();
                 });
@@ -302,6 +322,15 @@ final class ShopScreen {
             picture = BitmapFactory.decodeStream(in, null, how);
         }
         if (picture == null) throw new IOException("not a picture");
+        int turn;
+        try (InputStream in = owner.getContentResolver().openInputStream(from)) {
+            turn = Doc.turn(new ExifInterface(in)); // a camera photo may be stored on its side
+        }
+        if (turn != 0) {
+            Matrix m = new Matrix();
+            m.setRotate(turn);
+            picture = Bitmap.createBitmap(picture, 0, 0, picture.getWidth(), picture.getHeight(), m, true);
+        }
         float scale = Math.min(1, Math.min(576f / picture.getWidth(), 400f / picture.getHeight()));
         int w = Math.max(1, Math.round(picture.getWidth() * scale)), h = Math.max(1, Math.round(picture.getHeight() * scale));
         Bitmap small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);

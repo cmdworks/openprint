@@ -361,7 +361,7 @@ final class BillScreen {
         store.save(bill);
         refresh();
         int width = owner.paper(), dark = owner.darkness();
-        String made = bill.number + " " + width + " " + dark + " " + bill.paid + bill.cancelled;
+        String made = bill.number + " " + width + " " + dark + " " + bill.paid + bill.cancelled + " " + new File(owner.getFilesDir(), "logo.png").lastModified();
         try {
             if (slip == null || !slip.exists() || !made.equals(slipMade)) {
                 slip = Doc.save(owner, BillSlip.draw(bill, width, ShopScreen.logo(owner)), dark);

@@ -13,6 +13,7 @@ final class Item {
         this.name = name.trim();
         this.unit = unit;
         this.price = price;
+        if (!unit.matches("pcs|kg|litre")) throw new IllegalArgumentException("The unit is pcs, kg or litre");
         if (this.name.isEmpty()) throw new IllegalArgumentException("Type the item's name");
         if (price < 0 || price > Money.MAX) throw new IllegalArgumentException("The price is from 0 to " + Money.show(Money.MAX, true));
     }

@@ -153,14 +153,19 @@ final class Doc {
 
     private static int turn(File f) {
         try {
-            switch (new ExifInterface(f.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
-                case ExifInterface.ORIENTATION_ROTATE_90: return 90;
-                case ExifInterface.ORIENTATION_ROTATE_180: return 180;
-                case ExifInterface.ORIENTATION_ROTATE_270: return 270;
-                default: return 0;
-            }
+            return turn(new ExifInterface(f.getPath()));
         } catch (IOException e) {
             return 0; // no camera details, as in most PNGs
+        }
+    }
+
+    /** How far clockwise the picture must be turned to stand upright. */
+    static int turn(ExifInterface camera) {
+        switch (camera.getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+            case ExifInterface.ORIENTATION_ROTATE_90: return 90;
+            case ExifInterface.ORIENTATION_ROTATE_180: return 180;
+            case ExifInterface.ORIENTATION_ROTATE_270: return 270;
+            default: return 0;
         }
     }
 

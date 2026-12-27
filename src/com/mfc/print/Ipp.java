@@ -2,6 +2,8 @@ package com.mfc.print;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -13,7 +15,7 @@ final class Ipp {
     private static final String[] PATHS = {"/ipp/print", "/ipp/printer", "/"}; // where makers put it
 
     /** @param address "ip:port". Returning means the printer took the job, not that paper came out. */
-    static void print(String address, String name, byte[] raster) throws IOException {
+    static void print(String address, String name, File pages, int copies) throws IOException {
         for (String path : PATHS) {
             HttpURLConnection to = (HttpURLConnection) new URL("http://" + address + path).openConnection();
             try {
@@ -22,18 +24,22 @@ final class Ipp {
                 to.setReadTimeout(60_000);
                 to.setDoOutput(true);
                 to.setRequestProperty("Content-Type", "application/ipp");
-                to.setFixedLengthStreamingMode(head.length + raster.length);
+                to.setFixedLengthStreamingMode(head.length + Raster.START.length + copies * pages.length());
                 try (OutputStream out = to.getOutputStream()) {
                     out.write(head);
-                    out.write(raster);
+                    out.write(Raster.START);
+                    byte[] piece = new byte[8192];
+                    for (int copy = 0; copy < copies; copy++)
+                        try (InputStream in = new FileInputStream(pages)) {
+                            for (int n; (n = in.read(piece)) >= 0; ) out.write(piece, 0, n);
+                        }
                 }
                 int http = to.getResponseCode();
                 if (http == 404) continue;
                 if (http != 200) throw new Job.Problem("The printer refused the job (HTTP " + http + ").");
                 try (InputStream in = to.getInputStream()) {
-                    check(in);
+                    if (found(in)) return;
                 }
-                return;
             } finally {
                 to.disconnect();
             }
@@ -41,11 +47,13 @@ final class Ipp {
         throw new Job.Problem("There is no printing service at this address.");
     }
 
-    private static void check(InputStream in) throws IOException {
+    /** @return false if nothing prints at this path; throws if the printer refused. */
+    private static boolean found(InputStream in) throws IOException {
         int[] reply = {in.read(), in.read(), in.read(), in.read()};
         if (reply[3] < 0) throw new IOException("the printer's answer was cut short");
         int status = reply[2] << 8 | reply[3];
-        if (status < 0x100) return;
+        if (status < 0x100) return true;
+        if (status == 0x0406) return false;
         if (status == 0x040A) throw new Job.Problem("This printer does not take the page format MFC Print sends (PWG Raster).");
         if (status == 0x0507) throw new Job.Problem("The printer is busy. Try again in a moment.");
         throw new Job.Problem("The printer refused the job (IPP " + Integer.toHexString(status) + ").");
