@@ -88,6 +88,10 @@ final class BillScreen {
         EditText customer = shop.field(content, "Customer (optional)", bill.customer, 60);
         customer.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         customer.setMinHeight(owner.dp(48));
+        customer.setTextSize(16);
+        customer.setBackground(owner.round(Color.WHITE, 14));
+        customer.setPadding(owner.dp(16), 0, owner.dp(16), 0);
+        ((LinearLayout.LayoutParams) customer.getLayoutParams()).bottomMargin = owner.dp(8);
         customer.setEnabled(!saved);
         customer.addTextChangedListener(changed(() -> {
             bill.customer = ShopScreen.text(customer);
@@ -228,7 +232,12 @@ final class BillScreen {
 
     /** A number keyboard that still lets Bengali or Hindi digits in. */
     private EditText number(LinearLayout form, String hint, String value) {
-        EditText field = shop.field(form, hint, value, 12);
+        TextView name = label(hint, 13, MainActivity.GREY); // a filled-in number says nothing by itself
+        name.setPadding(owner.dp(4), owner.dp(8), 0, 0);
+        form.addView(name);
+        EditText field = shop.field(form, "", value, 12);
+        field.setId(View.generateViewId());
+        name.setLabelFor(field.getId());
         field.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         field.setSelectAllOnFocus(true);
         return field;
