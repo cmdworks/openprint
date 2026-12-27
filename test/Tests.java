@@ -18,6 +18,7 @@ public class Tests {
         style();
         money();
         bill();
+        finish();
         System.out.println("OK");
     }
 
@@ -277,5 +278,12 @@ public class Tests {
         check(s.title("Shop").equals("Fresh Fish") && s.ending("Come again").equals("Bye"), "own words");
         check(new Style("nonsense").id.equals("simple") && new Style("table").id.equals("table"), "ids");
         check(Style.oneLine(100, 200, 10, 310) && !Style.oneLine(101, 200, 10, 310), "fit");
+    }
+
+    private static void finish() {
+        byte[] page = {'x'};
+        check(Arrays.equals(Job.build(page, 2, false, false), new byte[] {0x1B, '@', 'x', 'x'}), "plain copies");
+        check(Arrays.equals(Job.build(page, 2, true, false), new byte[] {0x1B, '@', 'x', 0x1D, 'V', 66, 0, 'x', 0x1D, 'V', 66, 0}), "cut each copy");
+        check(Arrays.equals(Job.build(page, 1, false, true), new byte[] {0x1B, '@', 0x1B, 'p', 0, 25, (byte) 250, 'x'}), "drawer once, first");
     }
 }

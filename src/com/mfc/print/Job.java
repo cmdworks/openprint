@@ -12,6 +12,18 @@ final class Job {
     private static final String INCOMPLETE = " The slip may be incomplete.";
     private static final int COVER = 2, PAPER = 4; // the two DLE EOT questions
 
+    /** The whole job: reset, open the cash drawer if asked, then each copy, cut off if asked. */
+    static byte[] build(byte[] pages, int copies, boolean cut, boolean drawer) {
+        java.io.ByteArrayOutputStream job = new java.io.ByteArrayOutputStream();
+        job.write(0x1B); job.write('@');
+        if (drawer) { job.write(0x1B); job.write('p'); job.write(0); job.write(25); job.write(250); }
+        for (int i = 0; i < copies; i++) {
+            job.write(pages, 0, pages.length);
+            if (cut) { job.write(0x1D); job.write('V'); job.write(66); job.write(0); }
+        }
+        return job.toByteArray();
+    }
+
     /**
      * @return true if the printer says it finished, false if it cannot say.
      * Many cheap printers never answer, so silence is not an error.

@@ -456,6 +456,10 @@ public class MainActivity extends Activity {
         item(printer, "Printer", prefs.getString("name", "Choose") + " \u203a", v -> choosePrinter());
         divider(printer);
         item(printer, "Print a test", "Print \u203a", v -> printTest());
+        divider(printer);
+        flag(printer, "Cut paper (printers with a cutter)", "cut");
+        divider(printer);
+        flag(printer, "Open cash drawer when printing", "drawer");
 
         LinearLayout paper = section("Slip");
         choice(paper, "Paper width", new String[] {"58 mm", "80 mm"}, width() == 384 ? 0 : 1, i -> set(e -> e.putInt("width", i == 0 ? 384 : 576)));
@@ -473,14 +477,7 @@ public class MainActivity extends Activity {
         item(system, "Show MFC Print in the printer list", "Turn on \u203a", v -> startActivity(new Intent(Settings.ACTION_PRINT_SETTINGS)));
 
         LinearLayout web = section("From the web app");
-        Switch auto = new Switch(this);
-        auto.setText("Print as soon as a slip arrives");
-        auto.setTextSize(16);
-        auto.setTextColor(INK);
-        auto.setPadding(0, dp(14), 0, dp(14));
-        auto.setChecked(prefs.getBoolean("auto", false));
-        auto.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("auto", on).apply());
-        web.addView(auto, new LinearLayout.LayoutParams(-1, -2));
+        flag(web, "Print as soon as a slip arrives", "auto");
 
         TextView version = text(settingsList, "Version " + version(), 12, GREY);
         version.setGravity(Gravity.CENTER);
@@ -521,10 +518,22 @@ public class MainActivity extends Activity {
         into.addView(row);
     }
 
-    private interface Pick { void at(int index); }
+    /** A printer setting that is on or off. */
+    private void flag(LinearLayout into, String label, String key) {
+        Switch s = new Switch(this);
+        s.setText(label);
+        s.setTextSize(16);
+        s.setTextColor(INK);
+        s.setPadding(0, dp(14), 0, dp(14));
+        s.setChecked(prefs.getBoolean(key, false));
+        s.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean(key, on).apply());
+        into.addView(s, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    interface Pick { void at(int index); }
 
     /** A row of buttons with one filled in, so every choice is visible. */
-    private void choice(LinearLayout into, String label, String[] options, int chosen, Pick pick) {
+    void choice(LinearLayout into, String label, String[] options, int chosen, Pick pick) {
         TextView name = text(into, label, 16, INK);
         name.setPadding(0, dp(12), 0, dp(8));
         LinearLayout row = new LinearLayout(this);

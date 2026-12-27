@@ -31,10 +31,7 @@ final class Printer {
         };
         Doc.render(slip, width, Doc.MAX_PAGES, add);
         if (pages.size() == 0) throw new Job.Problem("There is nothing to print on this slip.");
-        ByteArrayOutputStream job = new ByteArrayOutputStream();
-        job.write(0x1B); job.write('@');
-        for (int i = 0; i < copies; i++) pages.writeTo(job);
-        byte[] data = job.toByteArray();
+        byte[] data = Job.build(pages.toByteArray(), copies, prefs.getBoolean("cut", false), prefs.getBoolean("drawer", false));
 
         try (Link link = open(c, type(prefs), address)) {
             return Job.run(link, data);
