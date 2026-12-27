@@ -6,8 +6,10 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
+import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.pdf.PdfRenderer;
+import android.media.ExifInterface;
 import android.os.ParcelFileDescriptor;
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
@@ -20,7 +22,7 @@ import java.util.Arrays;
 
 /** Slips received (PDF, picture or the web app's dots), the newest kept so they can be printed again. */
 final class Doc {
-    private static final int MAX_BYTES = 8_000_000;
+    private static final int MAX_BYTES = 40_000_000; // a large phone photo
     private static final int KEEP = 20;
     static final int MAX_PAGES = 100;
 
@@ -84,12 +86,13 @@ final class Doc {
                     bmp.setPixels(px, 0, w, 0, y, w, 1);
                 }
                 if (w != width) bmp = Bitmap.createScaledBitmap(bmp, width, Math.max(1, h * width / w), true);
-                draw(to, bmp);
+                draw(to, bmp, false);
             }
         }
     }
 
-    interface Page { void draw(Bitmap page); }
+    /** @param photo a picture, whose greys matter, not writing. */
+    interface Page { void draw(Bitmap page, boolean photo); }
 
     private static final int PAD = 6; // dots left white round the writing
 
@@ -99,9 +102,46 @@ final class Doc {
         return bmp;
     }
 
-    private static void draw(Page to, Bitmap page) {
+    private static void draw(Page to, Bitmap page, boolean photo) {
         Bitmap written = Slip.trim(page);
-        if (written != null) to.draw(written);
+        if (written != null) to.draw(written, photo);
+    }
+
+    /** Opens a picture no larger than needed and turns it the way the camera was held. */
+    private static Bitmap picture(File f, int width) throws IOException {
+        BitmapFactory.Options how = new BitmapFactory.Options();
+        how.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(f.getPath(), how);
+        if (how.outWidth <= 0) throw new IOException("this file is not a PDF or a picture");
+        int turn = turn(f);
+        boolean side = turn % 180 != 0;
+        how.inJustDecodeBounds = false;
+        how.inSampleSize = Dots.sample(side ? how.outHeight : how.outWidth, width);
+        Bitmap src = BitmapFactory.decodeFile(f.getPath(), how);
+        if (src == null) throw new IOException("this file is not a PDF or a picture");
+        int w = src.getWidth(), h = src.getHeight();
+        float scale = width / (float) (side ? h : w);
+        Bitmap page = blank(width, Math.round((side ? w : h) * scale));
+        Matrix m = new Matrix();
+        m.setTranslate(-w / 2f, -h / 2f);
+        m.postRotate(turn);
+        m.postScale(scale, scale);
+        m.postTranslate(page.getWidth() / 2f, page.getHeight() / 2f);
+        new Canvas(page).drawBitmap(src, m, new Paint(Paint.FILTER_BITMAP_FLAG));
+        return page;
+    }
+
+    private static int turn(File f) {
+        try {
+            switch (new ExifInterface(f.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+                case ExifInterface.ORIENTATION_ROTATE_90: return 90;
+                case ExifInterface.ORIENTATION_ROTATE_180: return 180;
+                case ExifInterface.ORIENTATION_ROTATE_270: return 270;
+                default: return 0;
+            }
+        } catch (IOException e) {
+            return 0; // no camera details, as in most PNGs
+        }
     }
 
     /**
@@ -114,14 +154,7 @@ final class Doc {
             return false;
         }
         if (!isPdf(f)) {
-            Bitmap src = BitmapFactory.decodeFile(f.getPath());
-            if (src == null) throw new IOException("this file is not a PDF or a picture");
-            int h = Math.max(1, Math.round(src.getHeight() * (width / (float) src.getWidth())));
-            Bitmap page = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(page);
-            canvas.drawColor(Color.WHITE);
-            canvas.drawBitmap(Bitmap.createScaledBitmap(src, width, h, true), 0, 0, null);
-            draw(to, page);
+            draw(to, picture(f, width), true);
             return false;
         }
         boolean large = false;
@@ -144,7 +177,7 @@ final class Doc {
                     m.setScale(base * zoom, base * zoom);
                     m.postTranslate((width - ink.width() * zoom) / 2 - ink.left * zoom, PAD - ink.top * zoom);
                     p.render(page, null, m, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
-                    to.draw(page);
+                    to.draw(page, false);
                 }
             }
         }

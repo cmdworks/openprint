@@ -252,9 +252,9 @@ public class MainActivity extends Activity {
     private void preview() {
         pages.removeAllViews();
         final int shown = (int) ((getResources().getDisplayMetrics().widthPixels - dp(32)) * zoom);
-        final Doc.Page add = bmp -> {
+        final Doc.Page add = (bmp, photo) -> {
             ImageView image = new ImageView(this);
-            image.setImageBitmap(bmp);
+            image.setImageBitmap(Slip.shown(bmp, dark(), photo));
             image.setScaleType(ImageView.ScaleType.FIT_XY);
             image.setBackgroundColor(Color.WHITE);
             image.setPadding(dp(10), dp(12), dp(10), dp(12));
@@ -264,7 +264,7 @@ public class MainActivity extends Activity {
         };
         if (current == null) {
             title.setText("Test slip");
-            add.draw(Slip.test(width()));
+            add.draw(Slip.test(width()), false);
             return;
         }
         try {

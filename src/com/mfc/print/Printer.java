@@ -12,8 +12,6 @@ import java.io.File;
 /** Prints a saved slip (or the test slip) on the chosen printer. Call from a background thread. */
 @SuppressLint("MissingPermission")
 final class Printer {
-    private static final int[] THRESHOLD = {130, 165, 205}; // Light, Normal, Dark
-
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("printer", Context.MODE_PRIVATE); }
 
     /** One print at a time: the printer takes a single connection. */
@@ -25,13 +23,13 @@ final class Printer {
         if (adapter == null || !adapter.isEnabled()) throw new Exception("Bluetooth is off.");
         try { adapter.cancelDiscovery(); } catch (SecurityException ignored) { }
 
-        final int threshold = THRESHOLD[prefs.getInt("dark", 1)];
+        final int dark = prefs.getInt("dark", 1);
         final ByteArrayOutputStream pages = new ByteArrayOutputStream();
-        final Doc.Page add = bmp -> {
-            Slip.raster(pages, bmp, threshold);
+        final Doc.Page add = (bmp, photo) -> {
+            Slip.raster(pages, bmp, dark, photo);
             pages.write(0x1B); pages.write('d'); pages.write(4); // feed, to tear off
         };
-        if (slip == null) add.draw(Slip.test(width));
+        if (slip == null) add.draw(Slip.test(width), false);
         else Doc.render(slip, width, Doc.MAX_PAGES, add);
         ByteArrayOutputStream job = new ByteArrayOutputStream();
         job.write(0x1B); job.write('@');
