@@ -21,6 +21,7 @@ public class Tests {
         finish();
         item();
         totals();
+        backup();
         System.out.println("OK");
     }
 
@@ -318,5 +319,35 @@ public class Tests {
         long night = c.getTimeInMillis(), after = night + 2 * 60_000, noon = after + 12 * 3_600_000 - 60_000;
         check(Totals.day(night, india) != Totals.day(after, india), "midnight starts a day");
         check(Totals.day(after, india) == Totals.day(noon, india), "same day");
+    }
+
+    private static void refused(byte[] bytes, String what) {
+        try {
+            Backup.read(new java.io.ByteArrayInputStream(bytes));
+            throw new AssertionError("took " + what);
+        } catch (IOException expected) { }
+    }
+
+    private static void backup() throws IOException {
+        Backup.Data d = new Backup.Data();
+        d.shop.put("name", "মাছ ঘর");
+        d.items.add(new Item(3, "রুই", "kg", 10000));
+        d.bills.add(new Backup.Row(7, 123456789L, 500, "Due", true, "{\"n\":1}"));
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        Backup.write(out, d);
+        byte[] file = out.toByteArray();
+        Backup.Data back = Backup.read(new java.io.ByteArrayInputStream(file));
+        check(back.shop.equals(d.shop) && back.logo.length == 0, "shop and logo");
+        Item i = back.items.get(0);
+        check(back.items.size() == 1 && i.id == 3 && i.name.equals("রুই") && i.unit.equals("kg") && i.price == 10000, "item");
+        Backup.Row r = back.bills.get(0);
+        check(back.bills.size() == 1 && r.number == 7 && r.time == 123456789L && r.total == 500 && r.paid.equals("Due")
+            && r.cancelled && r.body.equals("{\"n\":1}"), "bill");
+        refused(Arrays.copyOf(file, file.length / 2), "half a file");
+        byte[] changed = file.clone();
+        changed[20] ^= 1;
+        refused(changed, "a changed byte");
+        refused(new byte[0], "an empty file");
+        refused("hello".getBytes("UTF-8"), "hello");
     }
 }

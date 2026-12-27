@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -141,6 +142,55 @@ final class BillStore extends SQLiteOpenHelper {
             }
         }
         return days;
+    }
+
+    /** Everything worth keeping: shop, styles, items and bills. The logo is added by the caller. */
+    synchronized Backup.Data export() {
+        Backup.Data data = new Backup.Data();
+        for (Map.Entry<String, ?> e : shop(context).getAll().entrySet())
+            if (!e.getKey().equals("asked")) data.shop.put(e.getKey(), String.valueOf(e.getValue()));
+        data.items.addAll(items());
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT number, time, total, paid, cancelled, body FROM bills ORDER BY number", null)) {
+            while (c.moveToNext())
+                data.bills.add(new Backup.Row(c.getInt(0), c.getLong(1), c.getLong(2), c.getString(3), c.getInt(4) != 0, c.getString(5)));
+        }
+        return data;
+    }
+
+    /** Puts a backup into an app with no saved bills; everything goes in, or nothing does. */
+    synchronized void restore(Backup.Data data) throws IOException {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if (next() != 1) throw new IOException("This phone already has saved bills, so the numbers would clash.");
+            db.delete("items", null, null);
+            for (Item item : data.items) db.insertOrThrow("items", null, row(item));
+            for (Backup.Row r : data.bills) {
+                read(r.body); // a bill that cannot be read back is not taken
+                if (r.number < 1) throw new IOException("The backup file is damaged.");
+                ContentValues row = new ContentValues();
+                row.put("number", r.number);
+                row.put("time", r.time);
+                row.put("total", r.total);
+                row.put("paid", r.paid);
+                row.put("cancelled", r.cancelled ? 1 : 0);
+                row.put("body", r.body);
+                db.insertOrThrow("bills", null, row);
+            }
+            db.setTransactionSuccessful();
+        } catch (JSONException | RuntimeException e) {
+            throw new IOException("The backup file is damaged.");
+        } finally {
+            db.endTransaction();
+        }
+        SharedPreferences.Editor shop = shop(context).edit().clear().putBoolean("asked", true);
+        for (Map.Entry<String, String> e : data.shop.entrySet()) {
+            String key = e.getKey();
+            if (key.endsWith(".logo") || key.endsWith(".contact") || key.endsWith(".customer") || key.endsWith(".qr"))
+                shop.putBoolean(key, e.getValue().equals("true"));
+            else shop.putString(key, e.getValue());
+        }
+        shop.apply();
     }
 
     /** Keeps a saved bill's payment and cancellation; its items never change. */

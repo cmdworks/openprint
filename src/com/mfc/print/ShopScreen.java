@@ -27,7 +27,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.DataInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -36,6 +41,7 @@ import java.io.OutputStream;
 /** The shop's own details and logo, and the dialog pieces its screens share. */
 final class ShopScreen {
     private static final int LOGO = 10; // the file picker's request
+    private static final int SAVE = 11, RESTORE = 12;
     private final MainActivity owner;
 
     ShopScreen(MainActivity owner) { this.owner = owner; }
@@ -194,10 +200,79 @@ final class ShopScreen {
         }
     }
 
+    void saveBackup() {
+        pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
+            .putExtra(Intent.EXTRA_TITLE, "mfc-print-" + new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()) + ".mfcbackup"), SAVE);
+    }
+
+    void restoreBackup() {
+        new AlertDialog.Builder(owner)
+            .setMessage("Restoring replaces your shop details, logo and saved items with those in the backup. It works only while this phone has no saved bills.")
+            .setPositiveButton("Choose the file", (d, w) -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), RESTORE))
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
+    private void pick(Intent intent, int request) {
+        try {
+            owner.startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), request);
+        } catch (ActivityNotFoundException e) {
+            say("This phone has no file picker.");
+        }
+    }
+
+    private static byte[] bytes(File file) throws IOException {
+        byte[] all = new byte[(int) file.length()];
+        try (DataInputStream in = new DataInputStream(new FileInputStream(file))) {
+            in.readFully(all);
+        }
+        return all;
+    }
+
+    private void backup(Uri to) throws IOException {
+        Backup.Data data = owner.store.export();
+        File logo = new File(owner.getFilesDir(), "logo.png");
+        if (logo.isFile()) data.logo = bytes(logo);
+        try (OutputStream out = owner.getContentResolver().openOutputStream(to, "wt")) {
+            Backup.write(out, data);
+        }
+    }
+
+    private void restore(Uri from) throws IOException {
+        Backup.Data data;
+        try (InputStream in = owner.getContentResolver().openInputStream(from)) {
+            data = Backup.read(in);
+        }
+        owner.store.restore(data);
+        File logo = new File(owner.getFilesDir(), "logo.png");
+        if (data.logo.length == 0) logo.delete();
+        else try (OutputStream out = new FileOutputStream(logo)) {
+            out.write(data.logo);
+        }
+    }
+
     boolean result(int request, int result, Intent data) {
-        if (request != LOGO) return false;
+        if (request != LOGO && request != SAVE && request != RESTORE) return false;
         if (result != Activity.RESULT_OK || data == null || data.getData() == null) return true;
         Uri from = data.getData();
+        if (request != LOGO) {
+            new Thread(() -> {
+                String done;
+                try {
+                    if (request == SAVE) backup(from);
+                    else restore(from);
+                    done = request == SAVE ? "Backup saved." : "Restored.";
+                } catch (Exception | OutOfMemoryError e) {
+                    done = (request == SAVE ? "Could not save the backup. " : "Nothing was restored. ") + e.getMessage();
+                }
+                final String text = done;
+                owner.runOnUiThread(() -> {
+                    owner.refresh();
+                    new AlertDialog.Builder(owner).setMessage(text).setPositiveButton("OK", null).show();
+                });
+            }).start();
+            return true;
+        }
         new Thread(() -> { // the picture may have to be fetched from cloud storage
             String done;
             try {

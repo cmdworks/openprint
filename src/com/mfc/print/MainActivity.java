@@ -318,7 +318,7 @@ public class MainActivity extends Activity {
         refresh();
     }
 
-    private void refresh() {
+    void refresh() {
         String name = prefs.getString("name", null);
         heading.setText(BillStore.shop(this).getString("name", "MFC Print"));
         subtitle.setText(name == null ? "Choose a printer \u203a" : name + "  \u00b7  " + (width() == 384 ? "58 mm" : "80 mm") + " \u203a");
@@ -476,6 +476,10 @@ public class MainActivity extends Activity {
         item(own, "Templates", "Change \u203a", v -> shop.templates(this::settings));
         divider(own);
         item(own, "Saved items", "Edit \u203a", v -> itemList());
+        divider(own);
+        item(own, "Save backup", "Save \u203a", v -> shop.saveBackup());
+        divider(own);
+        item(own, "Restore backup", "Restore \u203a", v -> shop.restoreBackup());
         divider(own);
         item(own, "Shop details", BillStore.shop(this).getString("name", "Add") + " \u203a", v -> shop.edit(this::settings));
 
