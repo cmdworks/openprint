@@ -83,12 +83,17 @@ final class Doc {
                     bmp.setPixels(px, 0, w, 0, y, w, 1);
                 }
                 if (w != width) bmp = Bitmap.createScaledBitmap(bmp, width, Math.max(1, h * width / w), true);
-                to.draw(Slip.trim(bmp));
+                draw(to, bmp);
             }
         }
     }
 
     interface Page { void draw(Bitmap page); }
+
+    private static void draw(Page to, Bitmap page) {
+        Bitmap written = Slip.trim(page);
+        if (written != null) to.draw(written);
+    }
 
     /**
      * Draws each page at the printer's own width.
@@ -107,7 +112,7 @@ final class Doc {
             Canvas canvas = new Canvas(page);
             canvas.drawColor(Color.WHITE);
             canvas.drawBitmap(Bitmap.createScaledBitmap(src, width, h, true), 0, 0, null);
-            to.draw(Slip.trim(page));
+            draw(to, page);
             return false;
         }
         boolean large = false;
@@ -126,7 +131,7 @@ final class Doc {
                     m.setScale(scale, scale);
                     m.postTranslate(-margin * scale, 0);
                     p.render(page, null, m, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
-                    to.draw(Slip.trim(page));
+                    draw(to, page);
                 }
             }
         }

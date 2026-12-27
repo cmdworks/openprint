@@ -17,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -34,7 +35,6 @@ import android.util.Base64;
 import android.view.Gravity;
 import android.widget.HorizontalScrollView;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import android.widget.FrameLayout;
 import android.widget.Switch;
 import java.io.File;
@@ -51,7 +51,6 @@ public class MainActivity extends Activity {
     private static final int PRINT = 0, RECENT = 1, SETTINGS = 2;
     private static final String[] TABS = {"Print", "Recent", "Settings"};
     private static final int[] ICONS = {R.drawable.ic_print, R.drawable.ic_recent, R.drawable.ic_settings};
-    private static final int[] THRESHOLD = {130, 165, 205};
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -62,6 +61,7 @@ public class MainActivity extends Activity {
     private final LinearLayout[] tabs = new LinearLayout[3];
     private int tab = PRINT;
     private File current; // the slip on the Print tab; null shows the test slip
+    private File newest; // the latest slip seen, to notice one that came through the print list
     private boolean printing;
     private boolean waiting; // a slip arrived while another was printing
     private boolean goBack; // return to the web page once its slip has printed
@@ -119,10 +119,20 @@ public class MainActivity extends Activity {
         setContentView(root);
 
         File[] slips = Doc.recent(this);
-        current = slips.length > 0 ? slips[0] : null;
+        current = newest = slips.length > 0 ? slips[0] : null;
         show(state == null ? PRINT : state.getInt("tab", PRINT));
         askPermissions();
         if (state == null) receive(getIntent());
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        File[] slips = Doc.recent(this);
+        if (slips.length > 0 && !slips[0].equals(newest)) {
+            current = newest = slips[0];
+            status.setText("");
+            refresh();
+        }
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -328,6 +338,9 @@ public class MainActivity extends Activity {
         divider(paper);
         choice(paper, "Copies", new String[] {"1", "2", "3"}, copies() - 1, i -> set(e -> e.putInt("copies", i + 1)));
 
+        LinearLayout system = section("Print from any app");
+        item(system, "Show MFC Print in the printer list", "Turn on \u203a", v -> startActivity(new Intent(Settings.ACTION_PRINT_SETTINGS)));
+
         LinearLayout web = section("From the web app");
         Switch auto = new Switch(this);
         auto.setText("Print as soon as a slip arrives");
@@ -338,7 +351,7 @@ public class MainActivity extends Activity {
         auto.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("auto", on).apply());
         web.addView(auto, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView version = text(settingsList, "Version 0.3", 12, GREY);
+        TextView version = text(settingsList, "Version 0.4", 12, GREY);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(20), 0, dp(20));
     }
@@ -528,10 +541,8 @@ public class MainActivity extends Activity {
             choosePrinter();
             return;
         }
-        final BluetoothDevice device = a.getRemoteDevice(address);
-        final boolean le = prefs.getBoolean("le", false);
-        final File slipFile = current;
-        final int width = width(), threshold = THRESHOLD[dark()], copies = copies();
+        final File slip = current;
+        final int width = width(), copies = copies();
         printing = true;
         printButton.setEnabled(false);
         printButton.setAlpha(0.5f);
@@ -539,31 +550,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             String result;
             try {
-                a.cancelDiscovery();
-            } catch (SecurityException ignored) { }
-            try {
-                final ByteArrayOutputStream slip = new ByteArrayOutputStream();
-                final Doc.Page add = bmp -> {
-                    Slip.raster(slip, bmp, threshold);
-                    slip.write(0x1B); slip.write('d'); slip.write(4); // feed, to tear off
-                };
-                if (slipFile == null) add.draw(Slip.test(width));
-                else Doc.render(slipFile, width, Doc.MAX_PAGES, add);
-                ByteArrayOutputStream job = new ByteArrayOutputStream();
-                job.write(0x1B); job.write('@');
-                for (int i = 0; i < copies; i++) slip.writeTo(job);
-                byte[] data = job.toByteArray();
-                if (le) {
-                    Link.lowEnergy(this, device, data);
-                } else {
-                    try {
-                        Link.classic(device, data);
-                    } catch (Exception classic) {
-                        // A dual-mode printer may answer only on LE.
-                        if (device.getType() != BluetoothDevice.DEVICE_TYPE_DUAL) throw classic;
-                        Link.lowEnergy(this, device, data);
-                    }
-                }
+                Printer.print(this, slip, width, copies);
                 result = "Printed.";
             } catch (Exception e) {
                 result = "Could not print: " + e.getMessage() + "\n\nCheck the printer is on, has paper, and no other app is using it. Then tap Print again.";

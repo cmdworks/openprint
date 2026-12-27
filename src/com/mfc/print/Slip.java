@@ -61,7 +61,7 @@ final class Slip {
                 }
             }
         }
-        if (top < 0) return bmp;
+        if (top < 0) return null; // nothing on the page
         int from = Math.max(0, top - 8), to = Math.min(bmp.getHeight(), bottom + 9);
         return Bitmap.createBitmap(bmp, 0, from, width, to - from);
     }
