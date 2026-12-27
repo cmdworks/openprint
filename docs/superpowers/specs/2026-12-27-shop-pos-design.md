@@ -1,6 +1,6 @@
 # Shop setup, templates and local POS: design
 
-Status: waiting for approval. Follows `2026-12-27-print-and-bill-design.md` (releases 1 and 2).
+Status: approved. Follows `2026-12-27-print-and-bill-design.md` (releases 1 and 2).
 
 ## Why
 
