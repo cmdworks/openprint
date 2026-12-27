@@ -13,6 +13,8 @@ public class Tests {
         dots();
         job();
         net();
+        money();
+        bill();
         System.out.println("OK");
     }
 
@@ -143,5 +145,51 @@ public class Tests {
         }
         byte[] all = got.toByteArray(); // two questions of three bytes come first
         check(Arrays.equals(Arrays.copyOfRange(all, 6, all.length), data), "every byte arrives");
+    }
+
+    private static void money() {
+        check(Money.parse("5.3", 3) == 5300, "kg");
+        check(Money.parse("৫.৩", 3) == 5300 && Money.parse("५.३", 3) == 5300, "Bengali and Hindi digits");
+        check(Money.parse(".5", 2) == 50 && Money.parse(" 100 ", 2) == 10000 && Money.parse("7.", 2) == 700, "rate");
+        for (String bad : new String[] {"", ".", "-1", "5,3", "1.234", "1.2.3", "1e5", "99999999999999999999"})
+            refused(() -> Money.parse(bad, 2), "'" + bad + "'");
+        check(Money.show(123150, false).equals("1,231.50"), "paise");
+        check(Money.show(53000, false).equals("530") && Money.show(53000, true).equals("530.00"), "whole rupees");
+        check(Money.show(5, false).equals("0.05") && Money.show(0, false).equals("0"), "small");
+        check(Money.show(999_999_999, true).equals("99,99,999.99"), "Indian commas");
+        check(Money.quantity(5300).equals("5.3") && Money.quantity(2000).equals("2") && Money.quantity(5).equals("0.005"), "quantity");
+    }
+
+    private static void bill() {
+        check(new Bill.Line("Katla", 6100, "kg", 11500).total() == 70150, "line");
+        check(new Bill.Line("", 1005, "kg", 1000).total() == 1005, "exact");
+        check(new Bill.Line("", 1, "kg", 500).total() == 1 && new Bill.Line("", 1, "kg", 499).total() == 0, "half up");
+        check(new Bill.Line(" ", 1000, "pcs", 0).name.equals("Item"), "no name");
+        refused(() -> new Bill.Line("", 0, "pcs", 100), "no quantity");
+        refused(() -> new Bill.Line("", 1000, "pcs", -1), "negative rate");
+        refused(() -> new Bill.Line("", 1000, "pcs", 1_000_000_000L), "too much money");
+        refused(() -> new Bill.Line("", Long.MAX_VALUE, "pcs", 2), "overflow");
+
+        Bill bill = new Bill();
+        bill.number = 42;
+        bill.shop = "Mondal Fish & Co";
+        bill.upi = "shop@upi";
+        check(Upi.link(bill) == null, "nothing to pay");
+        bill.add(new Bill.Line("Rohu", 5300, "kg", 10000));
+        bill.add(new Bill.Line("Katla", 6100, "kg", 11500));
+        check(bill.total() == 123150, "total");
+        check("upi://pay?pa=shop@upi&pn=Mondal%20Fish%20%26%20Co&am=1231.50&cu=INR&tn=Bill%2042".equals(Upi.link(bill)), "link: " + Upi.link(bill));
+        bill.upi = "";
+        check(Upi.link(bill) == null, "no UPI ID");
+        for (String bad : new String[] {"", "shop", "a b@upi", "shop@", "a@b&am=1"}) check(!Upi.valid(bad), bad);
+        check(Upi.valid("shop.1@okaxis"), "UPI ID");
+
+        Bill rich = new Bill();
+        rich.add(new Bill.Line("", 1000, "pcs", 999_999_999));
+        refused(() -> rich.add(new Bill.Line("", 1000, "pcs", 1)), "total over the limit");
+        check(rich.lines.size() == 1, "a refused line is not kept");
+        Bill big = new Bill();
+        for (int i = 0; i < Bill.MAX_LINES; i++) big.add(new Bill.Line("", 1000, "pcs", 100));
+        refused(() -> big.add(new Bill.Line("", 1000, "pcs", 100)), "line 101");
     }
 }
