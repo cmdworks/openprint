@@ -221,7 +221,7 @@ final class BillScreen {
         String made = bill.number + " " + width + " " + dark;
         try {
             if (slip == null || !slip.exists() || !made.equals(slipMade)) {
-                slip = Doc.save(owner, BillSlip.draw(bill, width), dark);
+                slip = Doc.save(owner, BillSlip.draw(bill, width, null), dark);
                 slipMade = made;
             }
         } catch (IOException e) {
@@ -237,7 +237,7 @@ final class BillScreen {
         for (File old : ShareProvider.folder(owner).listFiles()) old.delete();
         File picture = new File(ShareProvider.folder(owner), "bill-" + bill.number + ".png");
         try (OutputStream out = new FileOutputStream(picture)) {
-            Bitmap slip = BillSlip.draw(bill, 576);
+            Bitmap slip = BillSlip.draw(bill, 576, null);
             Bitmap page = Bitmap.createBitmap(slip.getWidth() + 48, slip.getHeight() + 48, Bitmap.Config.ARGB_8888);
             page.eraseColor(Color.WHITE); // a margin, so chat apps do not cut into the writing
             new Canvas(page).drawBitmap(slip, 24, 24, null);
