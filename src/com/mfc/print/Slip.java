@@ -47,11 +47,28 @@ final class Slip {
         return bmp;
     }
 
-    /** ESC/POS: reset, the picture in bands (small printer buffers), then feed. */
-    static byte[] escPos(Bitmap bmp) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
+    /** Cuts the blank paper above and below the writing. */
+    static Bitmap trim(Bitmap bmp) {
+        int width = bmp.getWidth(), top = -1, bottom = -1;
+        int[] px = new int[width];
+        for (int y = 0; y < bmp.getHeight(); y++) {
+            bmp.getPixels(px, 0, width, 0, y, width, 1);
+            for (int c : px) {
+                if (Color.red(c) < 200) {
+                    if (top < 0) top = y;
+                    bottom = y;
+                    break;
+                }
+            }
+        }
+        if (top < 0) return bmp;
+        int from = Math.max(0, top - 8), to = Math.min(bmp.getHeight(), bottom + 9);
+        return Bitmap.createBitmap(bmp, 0, from, width, to - from);
+    }
+
+    /** ESC/POS picture in bands, as printers have small buffers. Dots darker than the threshold print. */
+    static void raster(ByteArrayOutputStream out, Bitmap bmp, int threshold) {
         int width = bmp.getWidth(), bytes = (width + 7) / 8;
-        out.write(0x1B); out.write('@');
         int[] px = new int[width];
         for (int top = 0; top < bmp.getHeight(); top += 128) {
             int h = Math.min(128, bmp.getHeight() - top);
@@ -64,13 +81,13 @@ final class Slip {
                     int v = 0;
                     for (int bit = 0; bit < 8; bit++) {
                         int x = b * 8 + bit;
-                        if (x < width && Color.red(px[x]) < 160) v |= 0x80 >> bit;
+                        boolean black = x < width && Color.red(px[x]) < threshold;
+                        if (!black && threshold >= 200 && x > 0 && x < width) black = Color.red(px[x - 1]) < 128;
+                        if (black) v |= 0x80 >> bit;
                     }
                     out.write(v);
                 }
             }
         }
-        out.write(0x1B); out.write('d'); out.write(4);
-        return out.toByteArray();
     }
 }
