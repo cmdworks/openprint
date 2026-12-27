@@ -71,8 +71,12 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         prefs = getSharedPreferences("printer", MODE_PRIVATE);
         getWindow().setStatusBarColor(Color.WHITE);
-        getWindow().setNavigationBarColor(Color.WHITE);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        int dark = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (Build.VERSION.SDK_INT >= 26) { // older phones cannot draw dark buttons on a white bar
+            getWindow().setNavigationBarColor(Color.WHITE);
+            dark |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(dark);
 
         LinearLayout root = column();
         root.setBackgroundColor(PAGE);
