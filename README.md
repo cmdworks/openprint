@@ -8,6 +8,8 @@ Android app for thermal printers, 58 mm and 80 mm. Plain Java, no Gradle and no 
 - Appears in Android's printer list, so any app's **Print** can use it
   (turn it on once under Android Settings → Printing).
 - Takes shared PDFs and pictures, up to 20 at once. Photos print in dot patterns.
+- Makes quick bills: items by piece, kg or litre, a UPI QR code for the amount, print or share as a
+  picture. Saved bills are numbered and kept on the phone.
 - Takes an `intent:` link from a web page:
   `intent://slip#Intent;scheme=mfcprint;package=com.mfc.print;S.gz=<data>;end`, where `<data>` is
   base64 of gzip of `MFC1`, then for each page its width and height (16-bit, big-endian) and the

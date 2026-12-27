@@ -39,6 +39,9 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <!-- Only the app a bill is shared to can read it, and only that picture. -->
+        <provider android:name=".ShareProvider" android:authorities="com.mfc.print.share"
+            android:exported="false" android:grantUriPermissions="true" />
         <service android:name=".Service" android:exported="true" android:label="MFC Print"
             android:permission="android.permission.BIND_PRINT_SERVICE">
             <intent-filter>

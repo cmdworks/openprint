@@ -1,9 +1,14 @@
 package com.mfc.print;
 
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -18,7 +23,9 @@ import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 
 /** The Bill tab and its dialogs. */
 final class BillScreen {
@@ -52,7 +59,6 @@ final class BillScreen {
         buttons.addView(share, left);
         buttons.addView(print, new LinearLayout.LayoutParams(0, owner.dp(54), 1));
         screen.addView(buttons);
-        share.setVisibility(View.GONE); // arrives with sharing
         return screen;
     }
 
@@ -225,7 +231,27 @@ final class BillScreen {
         owner.printSlip(slip);
     }
 
-    private void share() { }
+    private void share() {
+        store.save(bill);
+        refresh();
+        for (File old : ShareProvider.folder(owner).listFiles()) old.delete();
+        File picture = new File(ShareProvider.folder(owner), "bill-" + bill.number + ".png");
+        try (OutputStream out = new FileOutputStream(picture)) {
+            Bitmap slip = BillSlip.draw(bill, 576);
+            Bitmap page = Bitmap.createBitmap(slip.getWidth() + 48, slip.getHeight() + 48, Bitmap.Config.ARGB_8888);
+            page.eraseColor(Color.WHITE); // a margin, so chat apps do not cut into the writing
+            new Canvas(page).drawBitmap(slip, 24, 24, null);
+            if (!page.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new IOException("the picture was not written");
+        } catch (IOException e) {
+            say("Could not make the bill's picture: " + e.getMessage());
+            return;
+        }
+        Uri uri = Uri.parse("content://" + ShareProvider.AUTHORITY + "/" + picture.getName());
+        Intent send = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(ClipData.newRawUri(null, uri));
+        owner.startActivity(Intent.createChooser(send, "Share bill " + bill.number));
+    }
 
     private void say(String what) { new AlertDialog.Builder(owner).setMessage(what).setPositiveButton("OK", null).show(); }
 
