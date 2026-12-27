@@ -81,7 +81,7 @@ final class Doc {
         }
     }
 
-    private static boolean isDots(File f) throws IOException {
+    static boolean isDots(File f) throws IOException {
         try (InputStream in = new java.io.FileInputStream(f)) {
             return in.read() == 'M' && in.read() == 'F' && in.read() == 'C' && in.read() == '1';
         }

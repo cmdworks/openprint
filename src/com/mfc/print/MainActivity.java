@@ -321,7 +321,7 @@ public class MainActivity extends Activity {
     void refresh() {
         String name = prefs.getString("name", null);
         heading.setText(BillStore.shop(this).getString("name", "MFC Print"));
-        subtitle.setText(name == null ? "Choose a printer \u203a" : name + "  \u00b7  " + (width() == 384 ? "58 mm" : "80 mm") + " \u203a");
+        subtitle.setText(name == null ? "Choose a printer \u203a" : name + "  \u00b7  " + (Printer.type(prefs).equals("ipp") ? "A4" : width() == 384 ? "58 mm" : "80 mm") + " \u203a");
         if (tab == PRINT) preview();
         else if (tab == BILL) bills.refresh();
         else if (tab == RECENT) recent();
@@ -692,8 +692,10 @@ public class MainActivity extends Activity {
                 allowUsb(d);
             });
         }
-        list.add("Add Wi-Fi printer\u2026  (Beta)");
-        picks.add(this::addWifi);
+        list.add("Add Wi-Fi receipt printer\u2026  (Beta)");
+        picks.add(() -> addWifi(false));
+        list.add("Add Wi-Fi inkjet or laser printer\u2026  (Beta)");
+        picks.add(() -> addWifi(true));
         if (a != null && !allowed()) {
             list.add("Find Bluetooth printers\u2026");
             picks.add(() -> askPermissions(CHOOSING));
@@ -729,18 +731,18 @@ public class MainActivity extends Activity {
             .show();
     }
 
-    private void addWifi() {
+    private void addWifi(boolean office) {
         LinearLayout form = column();
         form.setPadding(dp(24), dp(8), dp(24), 0);
         final EditText host = new EditText(this), port = new EditText(this);
         host.setHint("IP address, such as 192.168.1.50");
-        port.setHint("Port (usually 9100)");
+        port.setHint(office ? "Port (usually 631)" : "Port (usually 9100)");
         host.setInputType(InputType.TYPE_CLASS_PHONE); // digits and dots
         port.setInputType(InputType.TYPE_CLASS_NUMBER);
         form.addView(host);
         form.addView(port);
         final AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("Wi-Fi printer")
+            .setTitle(office ? "Wi-Fi inkjet or laser printer" : "Wi-Fi receipt printer")
             .setMessage("The printer's own test page usually shows its IP address.")
             .setView(form)
             .setPositiveButton("Save", null)
@@ -748,8 +750,9 @@ public class MainActivity extends Activity {
             .show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> { // stays open on a mistake
             try {
-                String address = NetLink.address(host.getText().toString(), port.getText().toString());
-                choose("net", address, "Wi-Fi " + address);
+                String typed = port.getText().toString().trim();
+                String address = NetLink.address(host.getText().toString(), office && typed.isEmpty() ? "631" : typed);
+                choose(office ? "ipp" : "net", address, (office ? "Office " : "Wi-Fi ") + address);
                 dialog.dismiss();
             } catch (IllegalArgumentException e) {
                 host.setError(e.getMessage());

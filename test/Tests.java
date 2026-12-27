@@ -22,6 +22,8 @@ public class Tests {
         item();
         totals();
         backup();
+        raster();
+        ipp();
         System.out.println("OK");
     }
 
@@ -349,5 +351,51 @@ public class Tests {
         refused(changed, "a changed byte");
         refused(new byte[0], "an empty file");
         refused("hello".getBytes("UTF-8"), "hello");
+    }
+
+    private static void raster() throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[][] rows = {{-1, -1, -1, -1}, {-1, -1, -1, -1}, {0, 5, 9, 9}};
+        Raster.page(out, 4, 3, 300, (y, line) -> System.arraycopy(rows[y], 0, line, 0, 4));
+        byte[] page = out.toByteArray();
+        check(page.length > 1796 && new String(page, 0, 9, "US-ASCII").equals("PwgRaster"), "header");
+        java.nio.ByteBuffer h = java.nio.ByteBuffer.wrap(page);
+        check(h.getInt(276) == 300 && h.getInt(372) == 4 && h.getInt(376) == 3 && h.getInt(392) == 4 && h.getInt(400) == 18, "size fields");
+        byte[] packed = Arrays.copyOfRange(page, 1796, page.length);
+        // two equal white rows: repeat 1, four of 255; then 0 and 5 as literals, and two nines as a run
+        check(Arrays.equals(packed, new byte[] {1, 3, -1, 0, (byte) 255, 0, 5, 1, 9}), "packed " + Arrays.toString(packed));
+    }
+
+    private static void ipp() throws Exception {
+        final java.io.ByteArrayOutputStream got = new java.io.ByteArrayOutputStream();
+        final int[] answer = {0};
+        com.sun.net.httpserver.HttpServer printer = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        printer.createContext("/ipp/print", x -> {
+            got.reset();
+            byte[] piece = new byte[4096];
+            for (int n; (n = x.getRequestBody().read(piece)) >= 0; ) got.write(piece, 0, n);
+            byte[] reply = {2, 0, (byte) (answer[0] >> 8), (byte) answer[0], 0, 0, 0, 1, 3};
+            x.sendResponseHeaders(200, reply.length);
+            x.getResponseBody().write(reply);
+            x.close();
+        });
+        printer.start();
+        try {
+            String at = "127.0.0.1:" + printer.getAddress().getPort();
+            Ipp.print(at, "slip", new byte[] {'R', 'a', 'S', '2', 42});
+            byte[] sent = got.toByteArray();
+            check(sent[0] == 2 && sent[1] == 0 && sent[3] == 2, "Print-Job");
+            String all = new String(sent, "ISO-8859-1");
+            check(all.contains("ipp://" + at + "/ipp/print") && all.contains("image/pwg-raster") && all.endsWith("RaS2*"), "request");
+            answer[0] = 0x040a;
+            try {
+                Ipp.print(at, "slip", new byte[1]);
+                throw new AssertionError("a refusal was not noticed");
+            } catch (Job.Problem e) {
+                check(e.getMessage().contains("format"), e.getMessage());
+            }
+        } finally {
+            printer.stop(0);
+        }
     }
 }

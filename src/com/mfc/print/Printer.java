@@ -23,6 +23,10 @@ final class Printer {
         SharedPreferences prefs = prefs(c);
         String address = prefs.getString("address", null);
         if (address == null) throw new Exception("no printer chosen. Open MFC Print and choose one.");
+        if (type(prefs).equals("ipp")) { // an office inkjet or laser: whole A4 pages, not a roll
+            Ipp.print(address, "MFC Print", a4(slip, copies));
+            return false; // taken, but whether paper came out is not known
+        }
         final int dark = prefs.getInt("dark", 1);
         final ByteArrayOutputStream pages = new ByteArrayOutputStream();
         final Doc.Page add = (bmp, photo) -> {
@@ -38,7 +42,36 @@ final class Printer {
         }
     }
 
-    /** "bt", "le", "net" or "usb". Printers chosen before version 0.6 saved only whether they were LE. */
+    private static final int DPI = 300, A4_WIDE = 2480, A4_TALL = 3508, EDGE = 90;
+
+    /** The slip as PWG Raster: a receipt stays 80 mm wide, anything else fills the page. */
+    private static byte[] a4(File slip, int copies) throws Exception {
+        ByteArrayOutputStream pages = new ByteArrayOutputStream();
+        Doc.render(slip, Doc.isDots(slip) ? 945 : 2300, Doc.MAX_PAGES, (bmp, photo) -> {
+            int wide = bmp.getWidth(), body = A4_TALL - 2 * EDGE, left = (A4_WIDE - wide) / 2;
+            int[] px = new int[wide];
+            for (int from = 0; from < bmp.getHeight(); from += body) { // a long slip runs on to more pages
+                final int top = from, tall = Math.min(body, bmp.getHeight() - from);
+                try {
+                    Raster.page(pages, A4_WIDE, A4_TALL, DPI, (y, line) -> {
+                        java.util.Arrays.fill(line, (byte) 255);
+                        if (y < EDGE || y >= EDGE + tall) return;
+                        bmp.getPixels(px, 0, wide, 0, top + y - EDGE, wide, 1);
+                        for (int x = 0; x < wide; x++) line[left + x] = (byte) Dots.grey(px[x]);
+                    });
+                } catch (IOException impossible) {
+                    throw new IllegalStateException(impossible); // writing to memory
+                }
+            }
+        });
+        if (pages.size() == 0) throw new Job.Problem("There is nothing to print on this slip.");
+        ByteArrayOutputStream job = new ByteArrayOutputStream();
+        job.write(Raster.START);
+        for (int i = 0; i < copies; i++) pages.writeTo(job);
+        return job.toByteArray();
+    }
+
+    /** "ipp", "bt", "le", "net" or "usb". Printers chosen before version 0.6 saved only whether they were LE. */
     static String type(SharedPreferences prefs) { return prefs.getString("type", prefs.getBoolean("le", false) ? "le" : "bt"); }
 
     static boolean bluetooth(SharedPreferences prefs) { return type(prefs).equals("bt") || type(prefs).equals("le"); }
