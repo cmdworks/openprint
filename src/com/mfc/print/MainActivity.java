@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
+    private BillScreen bills;
     private TextView subtitle, status, title;
     private Button printButton, allButton;
     private LinearLayout pages, recentList, settingsList;
@@ -78,6 +79,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("printer", MODE_PRIVATE);
+        bills = new BillScreen(this);
         getWindow().setStatusBarColor(Color.WHITE);
         int dark = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
         if (Build.VERSION.SDK_INT >= 26) { // older phones cannot draw dark buttons on a white bar
@@ -386,6 +388,9 @@ public class MainActivity extends Activity {
         divider(paper);
         choice(paper, "Copies", new String[] {"1", "2", "3"}, copies() - 1, i -> set(e -> e.putInt("copies", i + 1)));
 
+        LinearLayout shop = section("Shop");
+        item(shop, "Shop details", BillStore.shop(this).getString("name", "Add") + " \u203a", v -> bills.editShop(this::settings));
+
         LinearLayout system = section("Print from any app");
         item(system, "Show MFC Print in the printer list", "Turn on \u203a", v -> startActivity(new Intent(Settings.ACTION_PRINT_SETTINGS)));
 
@@ -465,7 +470,7 @@ public class MainActivity extends Activity {
 
     // ---- Shared pieces ----
 
-    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+    int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     private GradientDrawable round(int colour, int radius) {
         GradientDrawable d = new GradientDrawable();
@@ -474,7 +479,7 @@ public class MainActivity extends Activity {
         return d;
     }
 
-    private LinearLayout column() {
+    LinearLayout column() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         return l;
