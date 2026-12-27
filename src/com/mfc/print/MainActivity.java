@@ -64,6 +64,7 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private BillScreen bills;
+    private ShopScreen shop;
     private TextView subtitle, status, title;
     private Button printButton, allButton;
     private LinearLayout pages, recentList, settingsList;
@@ -81,7 +82,8 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("printer", MODE_PRIVATE);
-        bills = new BillScreen(this);
+        shop = new ShopScreen(this);
+        bills = new BillScreen(this, shop);
         getWindow().setStatusBarColor(Color.WHITE);
         int dark = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
         if (Build.VERSION.SDK_INT >= 26) { // older phones cannot draw dark buttons on a white bar
@@ -133,8 +135,16 @@ public class MainActivity extends Activity {
 
         File[] slips = Doc.recent(this);
         current = newest = slips.length > 0 ? slips[0] : null;
+        String action = getIntent().getAction();
+        boolean slipArrived = Intent.ACTION_VIEW.equals(action) || Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action);
         // by name, so a number saved by an older version cannot open the wrong tab
-        show(state == null ? PRINT : Math.max(PRINT, Arrays.asList(TABS).indexOf(state.getString("tab"))));
+        int saved = state == null ? -1 : Arrays.asList(TABS).indexOf(state.getString("tab"));
+        show(saved >= 0 ? saved : slipArrived ? PRINT : BILL);
+        SharedPreferences own = BillStore.shop(this);
+        if (state == null && !slipArrived && own.getString("name", "").isEmpty() && !own.getBoolean("asked", false)) {
+            own.edit().putBoolean("asked", true).apply();
+            shop.edit(this::refresh);
+        }
         if (prefs.getString("address", null) == null || Printer.bluetooth(prefs)) askPermissions(PRINTING);
         if (state == null) receive(getIntent());
     }
@@ -150,6 +160,10 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (!shop.result(request, result, data)) super.onActivityResult(request, result, data);
+    }
+
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putString("tab", TABS[tab]);
@@ -162,7 +176,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (tab != PRINT) show(PRINT);
+        if (tab != BILL) show(BILL);
         else super.onBackPressed();
     }
 
@@ -419,8 +433,8 @@ public class MainActivity extends Activity {
         divider(paper);
         choice(paper, "Copies", new String[] {"1", "2", "3"}, copies() - 1, i -> set(e -> e.putInt("copies", i + 1)));
 
-        LinearLayout shop = section("Shop");
-        item(shop, "Shop details", BillStore.shop(this).getString("name", "Add") + " \u203a", v -> bills.editShop(this::settings));
+        LinearLayout own = section("Shop");
+        item(own, "Shop details", BillStore.shop(this).getString("name", "Add") + " \u203a", v -> shop.edit(this::settings));
 
         LinearLayout system = section("Print from any app");
         item(system, "Show MFC Print in the printer list", "Turn on \u203a", v -> startActivity(new Intent(Settings.ACTION_PRINT_SETTINGS)));

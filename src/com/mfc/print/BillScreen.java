@@ -3,14 +3,12 @@ package com.mfc.print;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.text.Editable;
-import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -32,14 +30,16 @@ final class BillScreen {
     private final MainActivity owner;
     private static final String[] UNITS = {"pcs", "kg", "litre"};
     private final BillStore store;
+    private final ShopScreen shop;
     private Bill bill; // saved once it has a number, and then never changed
     private LinearLayout content;
     private Button share, print;
     private File slip; // the last bill drawn for printing
     private String slipMade;
 
-    BillScreen(MainActivity owner) {
+    BillScreen(MainActivity owner, ShopScreen shop) {
         this.owner = owner;
+        this.shop = shop;
         store = new BillStore(owner);
         bill = store.draft();
     }
@@ -70,15 +70,15 @@ final class BillScreen {
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView number = label("Bill " + (saved ? bill.number : store.next()), 18, MainActivity.INK);
         head.addView(number, new LinearLayout.LayoutParams(0, -2, 1));
-        head.addView(link("New bill", this::askNew));
+        head.addView(shop.link("New bill", this::askNew));
         content.addView(head);
 
-        EditText customer = field(content, "Customer (optional)", bill.customer, 60);
+        EditText customer = shop.field(content, "Customer (optional)", bill.customer, 60);
         customer.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         customer.setMinHeight(owner.dp(48));
         customer.setEnabled(!saved);
         customer.addTextChangedListener(changed(() -> {
-            bill.customer = text(customer);
+            bill.customer = ShopScreen.text(customer);
             store.keep(bill);
         }));
 
@@ -102,7 +102,7 @@ final class BillScreen {
         }
         if (!saved) {
             if (!bill.lines.isEmpty()) owner.divider(card);
-            card.addView(link("+ Add item", () -> editLine(-1)));
+            card.addView(shop.link("+ Add item", () -> editLine(-1)));
         }
 
         TextView total = label("TOTAL   ₹" + Money.show(bill.total(), true), 24, MainActivity.INK);
@@ -110,12 +110,17 @@ final class BillScreen {
         total.setGravity(Gravity.END);
         total.setPadding(0, owner.dp(16), owner.dp(4), owner.dp(8));
         content.addView(total);
-        if (saved) content.addView(link("Copy to new bill", this::copy));
+        if (saved) content.addView(shop.link("Copy to new bill", this::copy));
 
         for (Button b : new Button[] {share, print}) {
             b.setEnabled(!bill.lines.isEmpty());
             b.setAlpha(bill.lines.isEmpty() ? 0.5f : 1f);
         }
+    }
+
+    /** Starts a new bill unless one is half written. */
+    void fresh() {
+        if (bill.number != 0) start(new Bill());
     }
 
     private void start(Bill next) {
@@ -146,8 +151,8 @@ final class BillScreen {
     /** @param at the line to change, or -1 for a new one. */
     private void editLine(int at) {
         Bill.Line old = at < 0 ? null : bill.lines.get(at);
-        LinearLayout form = form();
-        EditText name = field(form, "Item name (optional)", old == null ? "" : old.name, 60);
+        LinearLayout form = shop.form();
+        EditText name = shop.field(form, "Item name (optional)", old == null ? "" : old.name, 60);
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         EditText quantity = number(form, "Quantity", old == null ? "1" : Money.quantity(old.quantity));
         RadioGroup units = new RadioGroup(owner);
@@ -168,7 +173,7 @@ final class BillScreen {
         form.addView(sum);
         Runnable add = () -> {
             try {
-                sum.setText("= ₹" + Money.show(new Bill.Line("", Money.parse(text(quantity), 3), "", Money.parse(text(rate), 2)).total(), true));
+                sum.setText("= ₹" + Money.show(new Bill.Line("", Money.parse(ShopScreen.text(quantity), 3), "", Money.parse(ShopScreen.text(rate), 2)).total(), true));
             } catch (IllegalArgumentException e) {
                 sum.setText("");
             }
@@ -177,7 +182,7 @@ final class BillScreen {
         rate.addTextChangedListener(changed(add));
         add.run();
 
-        AlertDialog.Builder builder = dialog(old == null ? "Add item" : "Change item", form);
+        AlertDialog.Builder builder = shop.dialog(old == null ? "Add item" : "Change item", form);
         if (old != null) builder.setNeutralButton("Remove", (d, w) -> {
             bill.lines.remove(at);
             start(bill);
@@ -186,31 +191,31 @@ final class BillScreen {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> { // stays open on a mistake
             EditText asked = quantity;
             try {
-                long much = Money.parse(text(quantity), 3);
+                long much = Money.parse(ShopScreen.text(quantity), 3);
                 asked = rate;
-                long each = Money.parse(text(rate), 2);
+                long each = Money.parse(ShopScreen.text(rate), 2);
                 String unit = ((RadioButton) units.findViewById(units.getCheckedRadioButtonId())).getText().toString();
-                Bill.Line line = new Bill.Line(text(name), much, unit, each);
+                Bill.Line line = new Bill.Line(ShopScreen.text(name), much, unit, each);
                 if (at < 0) bill.add(line);
                 else bill.put(at, line);
                 dialog.dismiss();
                 start(bill);
             } catch (IllegalArgumentException e) {
-                wrong(asked, e.getMessage());
+                ShopScreen.wrong(asked, e.getMessage());
             }
         });
     }
 
     /** A number keyboard that still lets Bengali or Hindi digits in. */
     private EditText number(LinearLayout form, String hint, String value) {
-        EditText field = field(form, hint, value, 12);
+        EditText field = shop.field(form, hint, value, 12);
         field.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         field.setSelectAllOnFocus(true);
         return field;
     }
 
     private void withShop(Runnable then) {
-        if (BillStore.shop(owner).getString("name", "").isEmpty()) editShop(then);
+        if (BillStore.shop(owner).getString("name", "").isEmpty()) shop.edit(then);
         else then.run();
     }
 
@@ -221,7 +226,7 @@ final class BillScreen {
         String made = bill.number + " " + width + " " + dark;
         try {
             if (slip == null || !slip.exists() || !made.equals(slipMade)) {
-                slip = Doc.save(owner, BillSlip.draw(bill, width, null), dark);
+                slip = Doc.save(owner, BillSlip.draw(bill, width, ShopScreen.logo(owner)), dark);
                 slipMade = made;
             }
         } catch (IOException e) {
@@ -237,7 +242,7 @@ final class BillScreen {
         for (File old : ShareProvider.folder(owner).listFiles()) old.delete();
         File picture = new File(ShareProvider.folder(owner), "bill-" + bill.number + ".png");
         try (OutputStream out = new FileOutputStream(picture)) {
-            Bitmap slip = BillSlip.draw(bill, 576, null);
+            Bitmap slip = BillSlip.draw(bill, 576, ShopScreen.logo(owner));
             Bitmap page = Bitmap.createBitmap(slip.getWidth() + 48, slip.getHeight() + 48, Bitmap.Config.ARGB_8888);
             page.eraseColor(Color.WHITE); // a margin, so chat apps do not cut into the writing
             new Canvas(page).drawBitmap(slip, 24, 24, null);
@@ -263,78 +268,11 @@ final class BillScreen {
         return t;
     }
 
-    private TextView link(String value, Runnable on) {
-        TextView t = label(value, 16, MainActivity.BLUE);
-        t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setMinHeight(owner.dp(48));
-        t.setMinWidth(owner.dp(48));
-        t.setOnClickListener(v -> on.run());
-        return t;
-    }
-
     private static TextWatcher changed(Runnable then) {
         return new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
             @Override public void afterTextChanged(Editable s) { then.run(); }
         };
-    }
-
-    /** @param then what to do once saved, or null. */
-    void editShop(Runnable then) {
-        SharedPreferences shop = BillStore.shop(owner);
-        LinearLayout form = form();
-        EditText name = field(form, "Shop name", shop.getString("name", ""), 60);
-        EditText address = field(form, "Address (optional)", shop.getString("address", ""), 100);
-        EditText phone = field(form, "Phone (optional)", shop.getString("phone", ""), 30);
-        EditText upi = field(form, "UPI ID for the QR code (optional)", shop.getString("upi", ""), 60);
-        name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        phone.setInputType(InputType.TYPE_CLASS_PHONE);
-        upi.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        AlertDialog dialog = dialog("Shop", form).show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> { // stays open on a mistake
-            String id = text(upi);
-            if (text(name).isEmpty()) {
-                wrong(name, "Type the shop's name.");
-            } else if (!id.isEmpty() && !Upi.valid(id)) {
-                wrong(upi, "This does not look like a UPI ID, for example name@bank.");
-            } else {
-                shop.edit().putString("name", text(name)).putString("address", text(address))
-                    .putString("phone", text(phone)).putString("upi", id).apply();
-                dialog.dismiss();
-                if (then != null) then.run();
-            }
-        });
-    }
-
-    private LinearLayout form() {
-        LinearLayout form = owner.column();
-        form.setPadding(owner.dp(24), owner.dp(8), owner.dp(24), 0);
-        return form;
-    }
-
-    private AlertDialog.Builder dialog(String title, LinearLayout form) {
-        ScrollView scroll = new ScrollView(owner);
-        scroll.addView(form);
-        return new AlertDialog.Builder(owner).setTitle(title).setView(scroll)
-            .setPositiveButton("Save", null)
-            .setNegativeButton("Cancel", null);
-    }
-
-    private EditText field(LinearLayout form, String hint, String value, int most) {
-        EditText field = new EditText(owner);
-        field.setHint(hint);
-        field.setSingleLine();
-        field.setFilters(new InputFilter[] {new InputFilter.LengthFilter(most)});
-        field.setText(value);
-        form.addView(field);
-        return field;
-    }
-
-    private static String text(EditText field) { return field.getText().toString().trim(); }
-
-    private static void wrong(EditText field, String why) {
-        field.setError(why);
-        field.requestFocus();
     }
 }
