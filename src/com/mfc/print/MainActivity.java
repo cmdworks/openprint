@@ -5,6 +5,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
+import android.graphics.Bitmap;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
@@ -44,6 +45,7 @@ import java.io.ByteArrayInputStream;
 import android.widget.FrameLayout;
 import android.widget.Switch;
 import java.io.File;
+import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -257,7 +259,16 @@ public class MainActivity extends Activity {
 
     int darkness() { return dark(); }
 
-    /** Shows one slip on the Print tab, or the test slip for null. */
+    private void printTest() {
+        try {
+            Bitmap bill = BillSlip.draw(shop.sample(BillStore.style(this)), width(), ShopScreen.logo(this));
+            printSlip(Doc.save(this, bill, dark()));
+        } catch (IOException e) {
+            new AlertDialog.Builder(this).setMessage("Could not make the test slip: " + e.getMessage()).setPositiveButton("OK", null).show();
+        }
+    }
+
+    /** Shows one slip on the Print tab. */
     private void open(File slip) {
         current = slip;
         batch.clear();
@@ -364,9 +375,15 @@ public class MainActivity extends Activity {
             at.bottomMargin = dp(10);
             pages.addView(image, at);
         };
+        printButton.setVisibility(current == null ? View.GONE : View.VISIBLE);
         if (current == null) {
-            title.setText("Test slip");
-            add.draw(Slip.test(width()), false);
+            title.setText("");
+            TextView empty = text(pages, "Share a PDF or picture to MFC Print, and it appears here.", 15, GREY);
+            empty.setPadding(dp(8), dp(48), dp(8), dp(16));
+            pages.addView(button("New bill", BLUE, Color.WHITE, v -> {
+                bills.fresh();
+                show(BILL);
+            }), new LinearLayout.LayoutParams(-1, dp(54)));
             return;
         }
         try {
@@ -424,7 +441,7 @@ public class MainActivity extends Activity {
         LinearLayout printer = section("Printer");
         item(printer, "Printer", prefs.getString("name", "Choose") + " \u203a", v -> choosePrinter());
         divider(printer);
-        item(printer, "Test slip", "Show \u203a", v -> open(null));
+        item(printer, "Print a test", "Print \u203a", v -> printTest());
 
         LinearLayout paper = section("Slip");
         choice(paper, "Paper width", new String[] {"58 mm", "80 mm"}, width() == 384 ? 0 : 1, i -> set(e -> e.putInt("width", i == 0 ? 384 : 576)));
@@ -434,6 +451,8 @@ public class MainActivity extends Activity {
         choice(paper, "Copies", new String[] {"1", "2", "3"}, copies() - 1, i -> set(e -> e.putInt("copies", i + 1)));
 
         LinearLayout own = section("Shop");
+        item(own, "Templates", "Change \u203a", v -> shop.templates(this::settings));
+        divider(own);
         item(own, "Shop details", BillStore.shop(this).getString("name", "Add") + " \u203a", v -> shop.edit(this::settings));
 
         LinearLayout system = section("Print from any app");

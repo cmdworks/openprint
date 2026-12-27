@@ -13,9 +13,15 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
+import android.widget.CheckBox;
+import android.widget.ImageView;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -72,6 +78,111 @@ final class ShopScreen {
                 if (then != null) then.run();
             }
         });
+    }
+
+    /** A made-up bill in the shop's own name, to see a template or try the printer. */
+    Bill sample(Style style) {
+        SharedPreferences shop = BillStore.shop(owner);
+        Bill bill = new Bill(); // number 0: printed as TEST, with no QR code
+        bill.shop = shop.getString("name", "");
+        if (bill.shop.isEmpty()) bill.shop = "Your shop";
+        bill.address = shop.getString("address", "");
+        bill.phone = shop.getString("phone", "");
+        bill.closing = shop.getString("closing", "");
+        bill.style = style;
+        bill.time = System.currentTimeMillis();
+        bill.customer = "Customer name";
+        bill.add(new Bill.Line("Rohu", 5300, "kg", 10000));
+        bill.add(new Bill.Line("Katla", 6100, "kg", 11500));
+        return bill;
+    }
+
+    /** Choose a layout and its words and switches, watching it change. Nothing is kept until Save. */
+    void templates(Runnable then) {
+        final String[] names = {"Simple", "Item table", "Small (saves paper)"};
+        final Style[] edits = new Style[Style.IDS.length];
+        for (int i = 0; i < edits.length; i++) edits[i] = BillStore.style(owner, Style.IDS[i]);
+        final int[] chosen = {java.util.Arrays.asList(Style.IDS).indexOf(BillStore.style(owner).id)};
+        final boolean[] filling = {false};
+
+        LinearLayout form = form();
+        RadioGroup kinds = new RadioGroup(owner);
+        for (int i = 0; i < names.length; i++) {
+            RadioButton button = new RadioButton(owner);
+            button.setId(i + 1);
+            button.setText(names[i]);
+            button.setMinHeight(owner.dp(48));
+            kinds.addView(button);
+        }
+        form.addView(kinds);
+        EditText heading = field(form, "Heading (empty: shop name)", "", 60);
+        EditText closing = field(form, "Closing line (empty: the shop's)", "", 80);
+        CheckBox logo = check(form, "Logo"), contact = check(form, "Address and phone"),
+            customer = check(form, "Customer name"), qr = check(form, "UPI QR code (on real bills)");
+        ImageView preview = new ImageView(owner);
+        preview.setAdjustViewBounds(true);
+        preview.setContentDescription("Preview of the bill");
+        preview.setPadding(owner.dp(8), owner.dp(8), owner.dp(8), owner.dp(8));
+        preview.setBackgroundColor(Color.LTGRAY);
+        form.addView(preview);
+
+        Bitmap picture = logo(owner);
+        Runnable draw = () -> {
+            SharedPreferences printer = Printer.prefs(owner);
+            Bitmap bill = BillSlip.draw(sample(edits[chosen[0]]), printer.getInt("width", 576), picture);
+            preview.setImageBitmap(Slip.shown(bill, printer.getInt("dark", 1), false));
+        };
+        Runnable read = () -> {
+            if (filling[0]) return;
+            Style s = edits[chosen[0]];
+            s.heading = text(heading);
+            s.closing = text(closing);
+            s.logo = logo.isChecked();
+            s.contact = contact.isChecked();
+            s.customer = customer.isChecked();
+            s.qr = qr.isChecked();
+            draw.run();
+        };
+        Runnable fill = () -> {
+            filling[0] = true;
+            Style s = edits[chosen[0]];
+            heading.setText(s.heading);
+            closing.setText(s.closing);
+            logo.setChecked(s.logo);
+            contact.setChecked(s.contact);
+            customer.setChecked(s.customer);
+            qr.setChecked(s.qr);
+            filling[0] = false;
+            draw.run();
+        };
+        kinds.check(chosen[0] + 1);
+        fill.run();
+        kinds.setOnCheckedChangeListener((group, id) -> {
+            chosen[0] = id - 1;
+            fill.run();
+        });
+        TextWatcher typed = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable s) { read.run(); }
+        };
+        heading.addTextChangedListener(typed);
+        closing.addTextChangedListener(typed);
+        for (CheckBox box : new CheckBox[] {logo, contact, customer, qr}) box.setOnCheckedChangeListener((b, on) -> read.run());
+
+        dialog("Bill template", form).setPositiveButton("Save", (d, w) -> {
+            for (Style s : edits) BillStore.choose(owner, s);
+            BillStore.choose(owner, edits[chosen[0]]); // last, so it is the one in use
+            then.run();
+        }).show();
+    }
+
+    private CheckBox check(LinearLayout form, String label) {
+        CheckBox box = new CheckBox(owner);
+        box.setText(label);
+        box.setMinHeight(owner.dp(48));
+        form.addView(box);
+        return box;
     }
 
     private void pickLogo() {

@@ -10,7 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 
-/** Prints a saved slip (or the test slip) on the chosen printer. Call from a background thread. */
+/** Prints a saved slip on the chosen printer. Call from a background thread. */
 @SuppressLint("MissingPermission")
 final class Printer {
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("printer", Context.MODE_PRIVATE); }
@@ -29,8 +29,7 @@ final class Printer {
             Slip.raster(pages, bmp, dark, photo);
             pages.write(0x1B); pages.write('d'); pages.write(4); // feed, to tear off
         };
-        if (slip == null) add.draw(Slip.test(width), false);
-        else Doc.render(slip, width, Doc.MAX_PAGES, add);
+        Doc.render(slip, width, Doc.MAX_PAGES, add);
         if (pages.size() == 0) throw new Job.Problem("There is nothing to print on this slip.");
         ByteArrayOutputStream job = new ByteArrayOutputStream();
         job.write(0x1B); job.write('@');

@@ -2,6 +2,7 @@
 
 Android app for thermal printers, 58 mm and 80 mm. Plain Java, no Gradle and no libraries.
 
+- Your shop name and logo, and three editable bill templates: simple, item table and small.
 - Preview with zoom, saved printer, paper width, darkness, copies and recent slips.
 - Ordinary Bluetooth and Bluetooth LE, ESC/POS. Wi-Fi (port 9100) and USB printers are in Beta.
 - Says when the paper is out or the cover is open, and "Printed" only when the printer confirms it.
