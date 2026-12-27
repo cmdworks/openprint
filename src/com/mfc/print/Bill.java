@@ -33,6 +33,8 @@ final class Bill {
     long time;
     String customer = "", shop = "", address = "", phone = "", upi = "", closing = "";
     Style style = new Style("simple");
+    String paid = "Cash"; // or "UPI" or "Due"; this and cancelled are all that may change once saved
+    boolean cancelled;
     final List<Line> lines = new ArrayList<>();
 
     void add(Line line) {

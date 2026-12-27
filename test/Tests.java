@@ -20,6 +20,7 @@ public class Tests {
         bill();
         finish();
         item();
+        totals();
         System.out.println("OK");
     }
 
@@ -296,5 +297,26 @@ public class Tests {
             } catch (IllegalArgumentException expected) { }
         }
         check(Item.matches("Rohu (large)", "rohu") && Item.matches("Rohu", " ") && !Item.matches("Katla", "rohu"), "search");
+    }
+
+    private static Bill paid(long paise, String how) {
+        Bill b = new Bill();
+        b.add(new Bill.Line("x", 1000, "pcs", paise));
+        b.paid = how;
+        return b;
+    }
+
+    private static void totals() {
+        Bill gone = paid(400, "Cash");
+        gone.cancelled = true;
+        Totals t = Totals.of(java.util.Arrays.asList(paid(100, "Cash"), paid(200, "UPI"), paid(300, "Due"), gone));
+        check(t.cash == 100 && t.upi == 200 && t.due == 300 && t.total == 600 && t.count == 3, "day totals");
+        java.util.TimeZone india = java.util.TimeZone.getTimeZone("Asia/Kolkata");
+        java.util.Calendar c = java.util.Calendar.getInstance(india);
+        c.clear();
+        c.set(2026, 11, 27, 23, 59);
+        long night = c.getTimeInMillis(), after = night + 2 * 60_000, noon = after + 12 * 3_600_000 - 60_000;
+        check(Totals.day(night, india) != Totals.day(after, india), "midnight starts a day");
+        check(Totals.day(after, india) == Totals.day(noon, india), "same day");
     }
 }

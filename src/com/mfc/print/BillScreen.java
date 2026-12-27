@@ -137,6 +137,21 @@ final class BillScreen {
         }
 
         total.setText("₹" + Money.show(bill.total(), true));
+        LinearLayout payment = owner.card(content);
+        if (bill.cancelled) {
+            TextView note = label("Cancelled: left out of the day's totals", 16, MainActivity.GREY);
+            note.setPadding(0, owner.dp(12), 0, owner.dp(12));
+            payment.addView(note);
+        } else {
+            String[] ways = {"Cash", "UPI", "Due"};
+            owner.choice(payment, "Payment", ways, java.util.Arrays.asList(ways).indexOf(bill.paid), i -> {
+                bill.paid = ways[i];
+                if (bill.number == 0) store.keep(bill);
+                else store.mark(bill);
+                refresh();
+            });
+        }
+        if (saved && !bill.cancelled) content.addView(shop.link("Cancel bill", this::askCancel));
         if (saved) content.addView(shop.link("Copy to new bill", this::copy));
 
         for (Button b : new Button[] {share, print}) {
@@ -164,6 +179,18 @@ final class BillScreen {
         new AlertDialog.Builder(owner)
             .setMessage("Throw away this unfinished bill?")
             .setPositiveButton("Throw away", (d, w) -> start(new Bill()))
+            .setNegativeButton("Keep", null)
+            .show();
+    }
+
+    private void askCancel() {
+        new AlertDialog.Builder(owner)
+            .setMessage("Cancel bill " + bill.number + "? It keeps its number, and cannot be brought back.")
+            .setPositiveButton("Cancel the bill", (d, w) -> {
+                bill.cancelled = true;
+                store.mark(bill);
+                refresh();
+            })
             .setNegativeButton("Keep", null)
             .show();
     }
@@ -305,7 +332,7 @@ final class BillScreen {
         store.save(bill);
         refresh();
         int width = owner.paper(), dark = owner.darkness();
-        String made = bill.number + " " + width + " " + dark;
+        String made = bill.number + " " + width + " " + dark + " " + bill.paid + bill.cancelled;
         try {
             if (slip == null || !slip.exists() || !made.equals(slipMade)) {
                 slip = Doc.save(owner, BillSlip.draw(bill, width, ShopScreen.logo(owner)), dark);

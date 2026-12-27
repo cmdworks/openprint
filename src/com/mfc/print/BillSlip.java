@@ -63,7 +63,9 @@ final class BillSlip {
 
         slip.rule();
         slip.row("TOTAL", "\u20B9" + Money.show(bill.total(), false), small ? 1.2f : 1.35f);
-        if (style.qr && bill.number != 0) slip.code(Upi.link(bill));
+        slip.text(bill.paid.equals("Due") ? "Due" : "Paid: " + bill.paid, 1, Layout.Alignment.ALIGN_NORMAL);
+        if (bill.cancelled) slip.middle("CANCELLED", 1.6f);
+        if (style.qr && bill.number != 0 && !bill.cancelled) slip.code(Upi.link(bill));
         slip.space(slip.size / 2);
         slip.middle(style.ending(bill.closing), 1);
         slip.space(slip.size / 2);

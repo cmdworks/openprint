@@ -87,11 +87,51 @@ final class BillStore extends SQLiteOpenHelper {
 
     synchronized Bill draft() {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT body FROM draft", null)) {
-            if (c.moveToFirst()) return read(c.getString(0));
+            if (c.moveToFirst()) {
+                Bill draft = read(c.getString(0));
+                // a saved bill's payment may have changed since this copy was kept
+                Bill saved = draft.number == 0 ? null : bill(draft.number);
+                return saved != null ? saved : draft;
+            }
         } catch (JSONException e) {
             android.util.Log.e("MFC Print", "the unfinished bill could not be read", e);
         }
         return new Bill();
+    }
+
+    /** A saved bill, or null. */
+    synchronized Bill bill(int number) {
+        List<Bill> found = query("WHERE number = " + number);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Saved bills, newest first. */
+    synchronized List<Bill> bills(int offset, int limit) { return query("ORDER BY number DESC LIMIT " + limit + " OFFSET " + offset); }
+
+    private List<Bill> query(String rest) {
+        List<Bill> all = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT number, body, paid, cancelled FROM bills " + rest, null)) {
+            while (c.moveToNext()) {
+                try {
+                    Bill bill = read(c.getString(1));
+                    bill.number = c.getInt(0); // the body was written before the number was known
+                    bill.paid = c.getString(2);
+                    bill.cancelled = c.getInt(3) != 0;
+                    all.add(bill);
+                } catch (JSONException | IllegalArgumentException e) {
+                    android.util.Log.e("MFC Print", "bill " + c.getInt(0) + " could not be read", e);
+                }
+            }
+        }
+        return all;
+    }
+
+    /** Keeps a saved bill's payment and cancellation; its items never change. */
+    synchronized void mark(Bill bill) {
+        ContentValues row = new ContentValues();
+        row.put("paid", bill.paid);
+        row.put("cancelled", bill.cancelled ? 1 : 0);
+        getWritableDatabase().update("bills", row, "number = " + bill.number, null);
     }
 
     synchronized void keep(Bill draft) { keep(getWritableDatabase(), draft); }
@@ -129,6 +169,7 @@ final class BillStore extends SQLiteOpenHelper {
             row.put("time", bill.time);
             row.put("total", bill.total());
             row.put("body", write(bill));
+            row.put("paid", bill.paid);
             bill.number = (int) db.insertOrThrow("bills", null, row);
             keep(db, bill);
             db.setTransactionSuccessful();
@@ -149,7 +190,7 @@ final class BillStore extends SQLiteOpenHelper {
             Style s = bill.style;
             JSONObject style = new JSONObject().put("id", s.id).put("heading", s.heading).put("closing", s.closing)
                 .put("logo", s.logo).put("contact", s.contact).put("customer", s.customer).put("qr", s.qr);
-            return new JSONObject().put("closing", bill.closing).put("style", style).put("number", bill.number).put("time", bill.time).put("customer", bill.customer)
+            return new JSONObject().put("paid", bill.paid).put("closing", bill.closing).put("style", style).put("number", bill.number).put("time", bill.time).put("customer", bill.customer)
                 .put("shop", bill.shop).put("address", bill.address).put("phone", bill.phone).put("upi", bill.upi)
                 .put("lines", lines).toString();
         } catch (JSONException e) {
@@ -168,6 +209,7 @@ final class BillStore extends SQLiteOpenHelper {
         bill.phone = from.getString("phone");
         bill.upi = from.getString("upi");
         bill.closing = from.optString("closing");
+        bill.paid = from.optString("paid", "Cash");
         JSONObject style = from.optJSONObject("style"); // bills from 0.7 have none
         if (style != null) {
             bill.style = new Style(style.getString("id"));
