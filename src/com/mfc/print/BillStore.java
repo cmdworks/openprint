@@ -21,6 +21,29 @@ final class BillStore extends SQLiteOpenHelper {
 
     static SharedPreferences shop(Context c) { return c.getSharedPreferences("shop", Context.MODE_PRIVATE); }
 
+    /** The template as the shop last set it. */
+    static Style style(Context c, String id) {
+        SharedPreferences p = shop(c);
+        Style s = new Style(id);
+        s.heading = p.getString(s.id + ".heading", "");
+        s.closing = p.getString(s.id + ".closing", "");
+        s.logo = p.getBoolean(s.id + ".logo", true);
+        s.contact = p.getBoolean(s.id + ".contact", true);
+        s.customer = p.getBoolean(s.id + ".customer", true);
+        s.qr = p.getBoolean(s.id + ".qr", true);
+        return s;
+    }
+
+    static Style style(Context c) { return style(c, shop(c).getString("style", "simple")); }
+
+    /** Saves the template and makes it the one new bills use. */
+    static void choose(Context c, Style s) {
+        shop(c).edit().putString("style", s.id)
+            .putString(s.id + ".heading", s.heading).putString(s.id + ".closing", s.closing)
+            .putBoolean(s.id + ".logo", s.logo).putBoolean(s.id + ".contact", s.contact)
+            .putBoolean(s.id + ".customer", s.customer).putBoolean(s.id + ".qr", s.qr).apply();
+    }
+
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE bills (number INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER, total INTEGER, body TEXT)");
         db.execSQL("CREATE TABLE draft (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT)");
@@ -62,6 +85,8 @@ final class BillStore extends SQLiteOpenHelper {
         bill.address = shop.getString("address", "");
         bill.phone = shop.getString("phone", "");
         bill.upi = shop.getString("upi", "");
+        bill.closing = shop.getString("closing", "");
+        bill.style = style(context);
         bill.time = System.currentTimeMillis();
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
@@ -87,7 +112,10 @@ final class BillStore extends SQLiteOpenHelper {
             JSONArray lines = new JSONArray();
             for (Bill.Line l : bill.lines)
                 lines.put(new JSONObject().put("name", l.name).put("quantity", l.quantity).put("unit", l.unit).put("rate", l.rate));
-            return new JSONObject().put("number", bill.number).put("time", bill.time).put("customer", bill.customer)
+            Style s = bill.style;
+            JSONObject style = new JSONObject().put("id", s.id).put("heading", s.heading).put("closing", s.closing)
+                .put("logo", s.logo).put("contact", s.contact).put("customer", s.customer).put("qr", s.qr);
+            return new JSONObject().put("closing", bill.closing).put("style", style).put("number", bill.number).put("time", bill.time).put("customer", bill.customer)
                 .put("shop", bill.shop).put("address", bill.address).put("phone", bill.phone).put("upi", bill.upi)
                 .put("lines", lines).toString();
         } catch (JSONException e) {
@@ -105,6 +133,17 @@ final class BillStore extends SQLiteOpenHelper {
         bill.address = from.getString("address");
         bill.phone = from.getString("phone");
         bill.upi = from.getString("upi");
+        bill.closing = from.optString("closing");
+        JSONObject style = from.optJSONObject("style"); // bills from 0.7 have none
+        if (style != null) {
+            bill.style = new Style(style.getString("id"));
+            bill.style.heading = style.getString("heading");
+            bill.style.closing = style.getString("closing");
+            bill.style.logo = style.getBoolean("logo");
+            bill.style.contact = style.getBoolean("contact");
+            bill.style.customer = style.getBoolean("customer");
+            bill.style.qr = style.getBoolean("qr");
+        }
         JSONArray lines = from.getJSONArray("lines");
         for (int i = 0; i < lines.length(); i++) {
             JSONObject l = lines.getJSONObject(i);

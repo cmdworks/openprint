@@ -15,6 +15,7 @@ public class Tests {
         net();
         stuck();
         grey();
+        style();
         money();
         bill();
         System.out.println("OK");
@@ -264,5 +265,17 @@ public class Tests {
         check(Dots.grey(0xFFFFFFFF) == 255 && Dots.grey(0xFF000000) == 0, "white and black");
         check(Dots.grey(0xFFFF0000) < 130, "red writing prints");
         check(Dots.grey(0xFFFFFF00) > 205, "yellow paper stays white");
+    }
+
+    private static void style() {
+        Style s = new Style("simple");
+        check(s.logo && s.contact && s.customer && s.qr, "all on");
+        check(s.title("Shop").equals("Shop") && s.ending("").equals("Thank you"), "defaults");
+        check(s.ending("Come again").equals("Come again"), "shop closing");
+        s.heading = "Fresh Fish";
+        s.closing = "Bye";
+        check(s.title("Shop").equals("Fresh Fish") && s.ending("Come again").equals("Bye"), "own words");
+        check(new Style("nonsense").id.equals("simple") && new Style("table").id.equals("table"), "ids");
+        check(Style.oneLine(100, 200, 10, 310) && !Style.oneLine(101, 200, 10, 310), "fit");
     }
 }

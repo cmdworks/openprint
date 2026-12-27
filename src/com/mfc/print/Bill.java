@@ -31,7 +31,8 @@ final class Bill {
 
     int number; // 0 until saved
     long time;
-    String customer = "", shop = "", address = "", phone = "", upi = "";
+    String customer = "", shop = "", address = "", phone = "", upi = "", closing = "";
+    Style style = new Style("simple");
     final List<Line> lines = new ArrayList<>();
 
     void add(Line line) {
