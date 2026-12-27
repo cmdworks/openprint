@@ -24,6 +24,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.List;
 
 /** The Bill tab and its dialogs. */
 final class BillScreen {
@@ -98,6 +99,8 @@ final class BillScreen {
             store.keep(bill);
         }));
 
+        if (!saved) saleGrid();
+
         LinearLayout card = owner.card(content);
         if (bill.lines.isEmpty()) {
             TextView empty = label("No items yet", 16, MainActivity.GREY);
@@ -117,7 +120,7 @@ final class BillScreen {
             amount.setTypeface(Typeface.DEFAULT_BOLD);
             row.addView(amount);
             if (!saved) {
-                row.setOnClickListener(v -> editLine(at));
+                row.setOnClickListener(v -> editLine(at, null));
                 owner.press(row);
                 row.setContentDescription("Change " + line.name + ", " + Money.quantity(line.quantity) + " " + line.unit
                     + ", " + Money.show(line.total(), true) + " rupees");
@@ -127,7 +130,7 @@ final class BillScreen {
         }
         if (!saved) {
             if (!bill.lines.isEmpty()) owner.divider(card);
-            TextView add = shop.link("+ Add item", () -> editLine(-1));
+            TextView add = shop.link("+ Other item", () -> editLine(-1, null));
             add.setGravity(Gravity.CENTER);
             add.setTypeface(Typeface.DEFAULT_BOLD);
             card.addView(add, new LinearLayout.LayoutParams(-1, owner.dp(52)));
@@ -172,16 +175,54 @@ final class BillScreen {
         start(next);
     }
 
-    /** @param at the line to change, or -1 for a new one. */
-    private void editLine(int at) {
+    /** Saved items as large buttons, two across; with many, a box to find one. */
+    private void saleGrid() {
+        List<Item> items = store.items();
+        if (items.isEmpty()) {
+            content.addView(shop.link("Save the items you sell often", () -> owner.itemList()));
+            return;
+        }
+        EditText search = items.size() > 8 ? shop.field(content, "Search items", "", 60) : null;
+        LinearLayout grid = owner.column();
+        content.addView(grid);
+        Runnable fill = () -> {
+            grid.removeAllViews();
+            String wanted = search == null ? "" : search.getText().toString();
+            LinearLayout row = null;
+            for (Item item : items) {
+                if (!Item.matches(item.name, wanted)) continue;
+                if (row == null || row.getChildCount() == 2) {
+                    row = new LinearLayout(owner);
+                    grid.addView(row);
+                }
+                Button b = owner.button(item.name + "\n\u20b9" + Money.show(item.price, false) + " / " + item.unit,
+                    Color.WHITE, MainActivity.INK, v -> editLine(-1, item));
+                b.setTextSize(15);
+                b.setMinHeight(owner.dp(60));
+                LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, -1, 1);
+                half.setMargins(row.getChildCount() == 0 ? 0 : owner.dp(8), owner.dp(8), 0, 0);
+                row.addView(b, half);
+            }
+            if (row != null && row.getChildCount() == 1) // keep a lone button half as wide
+                row.addView(new View(owner), new LinearLayout.LayoutParams(0, 1, 1));
+        };
+        if (search != null) search.addTextChangedListener(changed(fill));
+        fill.run();
+    }
+
+    /**
+     * @param at the line to change, or -1 for a new one.
+     * @param preset a saved item to start a new line from, or null.
+     */
+    private void editLine(int at, Item preset) {
         Bill.Line old = at < 0 ? null : bill.lines.get(at);
         LinearLayout form = shop.form();
-        EditText name = shop.field(form, "Item name (optional)", old == null ? "" : old.name, 60);
+        EditText name = shop.field(form, "Item name (optional)", old != null ? old.name : preset != null ? preset.name : "", 60);
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         EditText quantity = number(form, "Quantity", old == null ? "1" : Money.quantity(old.quantity));
-        String chosen = old != null ? old.unit : bill.lines.isEmpty() ? UNITS[0] : bill.lines.get(bill.lines.size() - 1).unit;
+        String chosen = old != null ? old.unit : preset != null ? preset.unit : bill.lines.isEmpty() ? UNITS[0] : bill.lines.get(bill.lines.size() - 1).unit;
         RadioGroup units = units(form, chosen);
-        EditText rate = number(form, "Rate in rupees", old == null ? "" : Money.show(old.rate, false).replace(",", ""));
+        EditText rate = number(form, "Rate in rupees", old != null ? Money.show(old.rate, false).replace(",", "") : preset != null ? Money.show(preset.price, false).replace(",", "") : "");
         TextView sum = label("", 18, MainActivity.INK);
         form.addView(sum);
         Runnable add = () -> {
@@ -201,6 +242,10 @@ final class BillScreen {
             start(bill);
         });
         AlertDialog dialog = builder.show();
+        if (preset != null) { // only the quantity is left to type
+            dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            quantity.requestFocus();
+        }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> { // stays open on a mistake
             EditText asked = quantity;
             try {

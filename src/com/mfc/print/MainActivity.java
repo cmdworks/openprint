@@ -475,7 +475,7 @@ public class MainActivity extends Activity {
         LinearLayout own = section("Shop");
         item(own, "Templates", "Change \u203a", v -> shop.templates(this::settings));
         divider(own);
-        item(own, "Saved items", "Edit \u203a", v -> items.list(this::refresh));
+        item(own, "Saved items", "Edit \u203a", v -> itemList());
         divider(own);
         item(own, "Shop details", BillStore.shop(this).getString("name", "Add") + " \u203a", v -> shop.edit(this::settings));
 
@@ -585,6 +585,8 @@ public class MainActivity extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         return l;
     }
+
+    void itemList() { items.list(this::refresh); }
 
     ScrollView scroller(View content) {
         ScrollView scroll = new ScrollView(this);
