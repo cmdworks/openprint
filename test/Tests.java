@@ -13,6 +13,8 @@ public class Tests {
         dots();
         job();
         net();
+        stuck();
+        grey();
         money();
         bill();
         System.out.println("OK");
@@ -58,6 +60,7 @@ public class Tests {
         final int[] cover, paper, done;
         int covers, papers, dones, jobs;
         final ArrayDeque<Integer> unread = new ArrayDeque<>();
+        boolean stuck, gone; // fails while sending; fails on anything asked after sending
 
         FakeLink(int[] cover, int[] paper, int[] done) {
             this.cover = cover;
@@ -71,7 +74,12 @@ public class Tests {
             if (b >= 0) unread.add(b);
         }
 
-        @Override public void write(byte[] d) {
+        @Override public void write(byte[] d) throws IOException {
+            if (gone && jobs > 0) throw new IOException("disconnected");
+            if (stuck && d.length == 4) {
+                jobs++;
+                throw new IOException("stopped accepting data");
+            }
             if (Arrays.equals(d, new byte[] {0x10, 4, 2})) reply(cover, covers++);
             else if (Arrays.equals(d, new byte[] {0x10, 4, 4})) reply(paper, papers++);
             else if (Arrays.equals(d, new byte[] {0x1D, 'r', 1})) reply(done, dones++);
@@ -106,6 +114,20 @@ public class Tests {
         job("paper out after", new FakeLink(a(0x12), a(0x12, 0x72), a(-1)), 1, "The printer is out of paper. The slip may be incomplete.");
         job("cover open after", new FakeLink(a(0x12, 0x16), a(0x12), a(-1)), 1, "The printer cover is open. The slip may be incomplete.");
         job("never finishes", new FakeLink(a(0x12), a(0x12), a(-1)), 1, false);
+        FakeLink empty = new FakeLink(a(0x12), a(0x12, 0x72), a(0));
+        empty.stuck = true;
+        job("paper runs out while sending", empty, 1, "The printer is out of paper. The slip may be incomplete.");
+        FakeLink broken = new FakeLink(a(0x12), a(0x12), a(0));
+        broken.stuck = true;
+        try {
+            Job.run(broken, new byte[] {1, 2, 3, 4});
+            throw new AssertionError("a failed send was called a success");
+        } catch (IOException e) {
+            check(e.getMessage().equals("stopped accepting data"), "the send error is kept: " + e.getMessage());
+        }
+        FakeLink lost = new FakeLink(a(0x12), a(0x12), a(0));
+        lost.gone = true;
+        job("connection lost after sending", lost, 1, false);
         job("stops answering", new FakeLink(a(0x12, -1), a(0x12, -1), a(0)), 1, false);
     }
 
@@ -209,5 +231,38 @@ public class Tests {
         Bill big = new Bill();
         for (int i = 0; i < Bill.MAX_LINES; i++) big.add(new Bill.Line("", 1000, "pcs", 100));
         refused(() -> big.add(new Bill.Line("", 1000, "pcs", 100)), "line 101");
+    }
+
+    /** A printer that stops taking data must not leave the app waiting for ever. */
+    private static void stuck() throws Exception {
+        java.util.concurrent.CountDownLatch closed = new java.util.concurrent.CountDownLatch(1);
+        java.io.OutputStream full = new java.io.OutputStream() {
+            @Override public void write(int b) throws IOException {
+                try {
+                    closed.await();
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                }
+                throw new IOException("socket closed");
+            }
+        };
+        try {
+            Link.send(full, closed::countDown, new byte[10], 0, 100);
+            throw new AssertionError("a stuck printer was not noticed");
+        } catch (IOException e) {
+            check(e.getMessage().contains("paper"), e.getMessage());
+        }
+        java.io.ByteArrayOutputStream got = new java.io.ByteArrayOutputStream();
+        byte[] data = new byte[3000];
+        new java.util.Random(2).nextBytes(data);
+        Link.send(got, () -> { throw new AssertionError("closed a working printer"); }, data, 0, 100);
+        Thread.sleep(200);
+        check(Arrays.equals(got.toByteArray(), data), "all pieces sent in order");
+    }
+
+    private static void grey() {
+        check(Dots.grey(0xFFFFFFFF) == 255 && Dots.grey(0xFF000000) == 0, "white and black");
+        check(Dots.grey(0xFFFF0000) < 130, "red writing prints");
+        check(Dots.grey(0xFFFFFF00) > 205, "yellow paper stays white");
     }
 }

@@ -62,6 +62,8 @@ public class Service extends PrintService {
             try {
                 File slip = Doc.save(this, new ParcelFileDescriptor.AutoCloseInputStream(document));
                 Printer.print(this, slip, width, copies);
+            } catch (OutOfMemoryError e) {
+                error = "Could not print: the file is too large for this phone.";
             } catch (Exception e) {
                 error = e instanceof Job.Problem ? e.getMessage() : "Could not print: " + e.getMessage();
             }

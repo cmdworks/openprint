@@ -6,7 +6,6 @@ import android.bluetooth.BluetoothSocket;
 import android.os.SystemClock;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.UUID;
 
 /** Ordinary Bluetooth. */
@@ -36,12 +35,7 @@ final class BluetoothLink implements Link {
     }
 
     @Override public void write(byte[] data) throws IOException {
-        OutputStream out = socket.getOutputStream();
-        for (int i = 0; i < data.length; i += 1024) {
-            out.write(data, i, Math.min(1024, data.length - i));
-            out.flush();
-            if (data.length > 1024) SystemClock.sleep(30);
-        }
+        Link.send(socket.getOutputStream(), socket, data, 30, 30_000);
     }
 
     @Override public int read(int timeoutMs) throws IOException {

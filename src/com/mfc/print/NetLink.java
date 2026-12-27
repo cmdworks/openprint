@@ -36,7 +36,9 @@ final class NetLink implements Link {
         return link;
     }
 
-    @Override public void write(byte[] data) throws IOException { socket.getOutputStream().write(data); }
+    @Override public void write(byte[] data) throws IOException {
+        Link.send(socket.getOutputStream(), socket, data, 0, 30_000);
+    }
 
     @Override public int read(int timeoutMs) throws IOException {
         InputStream in = socket.getInputStream();

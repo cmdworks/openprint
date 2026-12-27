@@ -12,6 +12,7 @@ import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanResult;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.hardware.usb.UsbDevice;
@@ -73,7 +74,7 @@ public class MainActivity extends Activity {
     private File newest; // the latest slip seen, to notice one that came through the print list
     private final List<File> batch = new ArrayList<>(); // several files shared together, not yet printed
     private boolean printing;
-    private boolean waiting; // a slip arrived while another was printing
+    private final List<File> waiting = new ArrayList<>(); // asked for while another was printing
     private boolean goBack; // return to the web page once its slip has printed
     private float zoom = 1f;
 
@@ -154,6 +155,12 @@ public class MainActivity extends Activity {
         state.putString("tab", TABS[tab]);
     }
 
+    /** Turning the phone must not restart the screen: a print or a half-typed item would be lost. */
+    @Override public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        refresh();
+    }
+
     @Override public void onBackPressed() {
         if (tab != PRINT) show(PRINT);
         else super.onBackPressed();
@@ -209,7 +216,7 @@ public class MainActivity extends Activity {
         show(PRINT);
         if (prefs.getBoolean("auto", false) && prefs.getString("address", null) != null) {
             goBack = fromWeb;
-            if (printing) waiting = true;
+            if (printing) waiting.addAll(batch.isEmpty() ? Collections.singletonList(current) : batch);
             else printNew();
         }
     }
@@ -219,11 +226,17 @@ public class MainActivity extends Activity {
     /** Shows a slip on the Print tab and prints it. */
     void printSlip(File slip) {
         goBack = false;
-        current = newest = slip;
+        current = slip;
+        newest = Doc.recent(this)[0]; // not the reprinted one, or onResume would swap it away
         batch.clear();
         if (!printing) status.setText("");
         show(PRINT);
-        print(Collections.singletonList(slip));
+        if (printing) {
+            waiting.add(slip);
+            status.setText("Printing\u2026 this one is next.");
+        } else {
+            print(Collections.singletonList(slip));
+        }
     }
 
     int paper() { return width(); }
@@ -345,7 +358,7 @@ public class MainActivity extends Activity {
         try {
             boolean large = Doc.render(current, width(), 10, add);
             title.setText(large ? "Large page: text will be small" : "Slip from " + when(current));
-        } catch (Exception e) {
+        } catch (Exception | OutOfMemoryError e) {
             title.setText("Could not show the slip: " + e.getMessage());
         }
     }
@@ -712,12 +725,14 @@ public class MainActivity extends Activity {
                     final String progress = "Printing " + (at + 1) + " of " + count + "\u2026";
                     if (count > 1) ui.post(() -> status.setText(progress));
                     confirmed &= Printer.print(this, slip, width, copies);
-                    if (count > 1) ui.post(() -> batch.remove(slip)); // so trying again does not repeat it
+                    ui.post(() -> batch.remove(slip)); // so trying again does not repeat it
                 }
                 result = confirmed ? "Printed." : "Sent. This printer cannot confirm printing.";
                 sent = true;
             } catch (Job.Problem e) {
                 result = e.getMessage();
+            } catch (OutOfMemoryError e) {
+                result = "Could not print: the slip is too large for this phone.";
             } catch (Exception e) {
                 result = "Could not print: " + e.getMessage() + "\n\nCheck the printer is on, has paper, and no other app is using it. Then tap Print again.";
             }
@@ -729,13 +744,16 @@ public class MainActivity extends Activity {
                     b.setEnabled(true);
                     b.setAlpha(1f);
                 }
-                status.setText(text);
+                final List<File> next = new ArrayList<>(waiting);
+                final boolean back = goBack;
+                waiting.clear(); // after a failure too, or a later print would come out twice
+                goBack = false;
+                status.setText(ok || next.isEmpty() ? text : text + "\n\nThe next slip was not printed. It is in Recent.");
                 showAll();
-                if (ok && waiting) {
-                    waiting = false;
-                    printNew();
-                } else if (ok && goBack) {
-                    goBack = false;
+                if (ok && !next.isEmpty()) {
+                    goBack = back;
+                    print(next);
+                } else if (ok && back) {
                     moveTaskToBack(true);
                 }
             });

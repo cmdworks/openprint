@@ -41,6 +41,11 @@ final class Dots {
         return out;
     }
 
+    /** How light a colour looks, 0 to 255. */
+    static int grey(int colour) {
+        return ((colour >> 16 & 255) * 299 + (colour >> 8 & 255) * 587 + (colour & 255) * 114) / 1000;
+    }
+
     /** The first unused time, so slips arriving together do not replace each other. */
     static long free(long time, java.util.function.LongPredicate taken) {
         while (taken.test(time)) time++;

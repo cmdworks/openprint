@@ -55,7 +55,7 @@ final class Slip {
         for (int y = 0; y < bmp.getHeight(); y++) {
             bmp.getPixels(px, 0, width, 0, y, width, 1);
             for (int x = 0; x < width; x++) {
-                if (Color.red(px[x]) >= 235) continue;
+                if (Dots.grey(px[x]) >= 235) continue;
                 if (top < 0) top = y;
                 bottom = y;
                 if (x < left) left = x;
@@ -72,7 +72,7 @@ final class Slip {
         for (int y = 0; y < bmp.getHeight(); y++) {
             bmp.getPixels(px, 0, width, 0, y, width, 1);
             for (int c : px) {
-                if (Color.red(c) < 200) {
+                if (Dots.grey(c) < 200) {
                     if (top < 0) top = y;
                     bottom = y;
                     break;
@@ -95,7 +95,7 @@ final class Slip {
             bmp.getPixels(px, 0, width, 0, top, width, h);
             for (int i = 0; i < width * h; i++) {
                 int c = px[i];
-                px[i] = photo ? (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000 : Color.red(c);
+                px[i] = Dots.grey(c);
             }
             System.arraycopy(Dots.pack(px, width, h, dark, photo), 0, all, stride * top, stride * h);
         }

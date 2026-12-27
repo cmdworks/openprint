@@ -101,7 +101,7 @@ final class LowEnergyLink extends BluetoothGattCallback implements Link {
     @Override public void write(byte[] data) throws IOException {
         boolean reply = (target.getProperties() & BluetoothGattCharacteristic.PROPERTY_WRITE) != 0;
         target.setWriteType(reply ? BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT : BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
-        int chunk = Math.max(20, mtu - 3);
+        int chunk = Math.min(512, Math.max(20, mtu - 3)); // one value holds 512 bytes at most
         for (int i = 0; i < data.length; i += chunk) {
             if (!connected) throw new IOException("the printer disconnected");
             target.setValue(Arrays.copyOfRange(data, i, Math.min(data.length, i + chunk)));

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android backs up nothing once an app passes 25 MB, so shared files stay out and bills stay in. -->
+<full-backup-content>
+    <exclude domain="file" path="slips/" />
+    <exclude domain="file" path="incoming" />
+</full-backup-content>

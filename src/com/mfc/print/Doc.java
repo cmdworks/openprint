@@ -104,7 +104,7 @@ final class Doc {
                     bmp.setPixels(px, 0, w, 0, y, w, 1);
                 }
                 if (w != width) bmp = Bitmap.createScaledBitmap(bmp, width, Math.max(1, h * width / w), true);
-                draw(to, bmp, false);
+                draw(to, bmp);
             }
         }
     }
@@ -120,9 +120,9 @@ final class Doc {
         return bmp;
     }
 
-    private static void draw(Page to, Bitmap page, boolean photo) {
+    private static void draw(Page to, Bitmap page) {
         Bitmap written = Slip.trim(page);
-        if (written != null) to.draw(written, photo);
+        if (written != null) to.draw(written, false);
     }
 
     /** Opens a picture no larger than needed and turns it the way the camera was held. */
@@ -139,7 +139,9 @@ final class Doc {
         if (src == null) throw new IOException("this file is not a PDF or a picture");
         int w = src.getWidth(), h = src.getHeight();
         float scale = width / (float) (side ? h : w);
-        Bitmap page = blank(width, Math.round((side ? w : h) * scale));
+        int tall = Math.round((side ? w : h) * scale);
+        if (tall > 20000) throw new IOException("this picture is too long to print");
+        Bitmap page = blank(width, tall);
         Matrix m = new Matrix();
         m.setTranslate(-w / 2f, -h / 2f);
         m.postRotate(turn);
@@ -172,7 +174,7 @@ final class Doc {
             return false;
         }
         if (!isPdf(f)) {
-            draw(to, picture(f, width), true);
+            to.draw(picture(f, width), true); // the whole picture: cutting "blank" rows would lose pale ones
             return false;
         }
         boolean large = false;

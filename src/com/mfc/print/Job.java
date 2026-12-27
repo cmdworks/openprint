@@ -9,6 +9,7 @@ final class Job {
         Problem(String message) { super(message); }
     }
 
+    private static final String INCOMPLETE = " The slip may be incomplete.";
     private static final int COVER = 2, PAPER = 4; // the two DLE EOT questions
 
     /**
@@ -17,10 +18,27 @@ final class Job {
      */
     static boolean run(Link link, byte[] data) throws IOException {
         boolean answers = check(link, "");
-        link.write(data);
+        try {
+            link.write(data);
+        } catch (IOException e) {
+            if (answers) {
+                try {
+                    check(link, INCOMPLETE); // throws if the printer can say why
+                } catch (Problem reason) {
+                    throw reason;
+                } catch (IOException ignored) { }
+            }
+            throw e;
+        }
         if (!answers) return false;
-        boolean finished = finished(link, Math.min(60_000, 5_000 + data.length / 8));
-        return check(link, " The slip may be incomplete.") && finished;
+        try {
+            boolean finished = finished(link, Math.min(60_000, 5_000 + data.length / 8));
+            return check(link, INCOMPLETE) && finished;
+        } catch (Problem e) {
+            throw e;
+        } catch (IOException e) {
+            return false; // everything was sent, so calling it failed would invite a second copy
+        }
     }
 
     /** @return whether the printer answered both questions. */
