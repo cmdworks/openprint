@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
+import android.graphics.Rect;
 import android.graphics.pdf.PdfRenderer;
 import android.os.ParcelFileDescriptor;
 import java.io.BufferedInputStream;
@@ -90,6 +91,14 @@ final class Doc {
 
     interface Page { void draw(Bitmap page); }
 
+    private static final int PAD = 6; // dots left white round the writing
+
+    private static Bitmap blank(int width, int height) {
+        Bitmap bmp = Bitmap.createBitmap(width, Math.max(1, height), Bitmap.Config.ARGB_8888);
+        bmp.eraseColor(Color.WHITE);
+        return bmp;
+    }
+
     private static void draw(Page to, Bitmap page) {
         Bitmap written = Slip.trim(page);
         if (written != null) to.draw(written);
@@ -120,18 +129,22 @@ final class Doc {
              PdfRenderer pdf = new PdfRenderer(fd)) {
             for (int i = 0; i < Math.min(limit, pdf.getPageCount()); i++) {
                 try (PdfRenderer.Page p = pdf.openPage(i)) {
-                    boolean slip = p.getWidth() < 300;
-                    large |= !slip;
-                    // A slip's side margins are wasted: the roll already has its own.
-                    int margin = slip ? 7 : 0;
-                    float scale = width / (float) (p.getWidth() - 2 * margin);
-                    Bitmap page = Bitmap.createBitmap(width, Math.max(1, Math.round(p.getHeight() * scale)), Bitmap.Config.ARGB_8888);
-                    page.eraseColor(Color.WHITE);
+                    large |= p.getWidth() >= 300;
+                    // Print screens often set the slip small in the middle of the paper,
+                    // too fine to print. So find the writing first, then draw just that, full width.
+                    float base = width / (float) p.getWidth();
+                    Bitmap look = blank(width, Math.round(p.getHeight() * base));
                     Matrix m = new Matrix();
-                    m.setScale(scale, scale);
-                    m.postTranslate(-margin * scale, 0);
+                    m.setScale(base, base);
+                    p.render(look, null, m, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
+                    Rect ink = Slip.ink(look);
+                    if (ink == null) continue; // a blank page would only waste paper
+                    float zoom = Math.min((width - 2 * PAD) / (float) ink.width(), 12);
+                    Bitmap page = blank(width, Math.min(20000, Math.round(ink.height() * zoom) + 2 * PAD));
+                    m.setScale(base * zoom, base * zoom);
+                    m.postTranslate((width - ink.width() * zoom) / 2 - ink.left * zoom, PAD - ink.top * zoom);
                     p.render(page, null, m, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
-                    draw(to, page);
+                    to.draw(page);
                 }
             }
         }

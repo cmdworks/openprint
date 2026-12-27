@@ -351,7 +351,7 @@ public class MainActivity extends Activity {
         auto.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("auto", on).apply());
         web.addView(auto, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView version = text(settingsList, "Version 0.4", 12, GREY);
+        TextView version = text(settingsList, "Version 0.5", 12, GREY);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(20), 0, dp(20));
     }

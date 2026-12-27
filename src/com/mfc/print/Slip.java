@@ -4,6 +4,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import java.io.ByteArrayOutputStream;
 
@@ -45,6 +46,23 @@ final class Slip {
             y += line;
         }
         return bmp;
+    }
+
+    /** The box round everything written on the page, or null if it is blank. */
+    static Rect ink(Bitmap bmp) {
+        int width = bmp.getWidth(), left = width, right = -1, top = -1, bottom = -1;
+        int[] px = new int[width];
+        for (int y = 0; y < bmp.getHeight(); y++) {
+            bmp.getPixels(px, 0, width, 0, y, width, 1);
+            for (int x = 0; x < width; x++) {
+                if (Color.red(px[x]) >= 235) continue;
+                if (top < 0) top = y;
+                bottom = y;
+                if (x < left) left = x;
+                if (x > right) right = x;
+            }
+        }
+        return top < 0 ? null : new Rect(left, top, right + 1, bottom + 1);
     }
 
     /** Cuts the blank paper above and below the writing. */

@@ -41,7 +41,7 @@ public class Service extends PrintService {
         PrinterCapabilitiesInfo can = new PrinterCapabilitiesInfo.Builder(id)
             .addMediaSize(new PrintAttributes.MediaSize("roll80", "Roll 80 mm", 3150, 11690), !narrow)
             .addMediaSize(new PrintAttributes.MediaSize("roll58", "Roll 58 mm", 2280, 11690), narrow)
-            .addResolution(new PrintAttributes.Resolution("203", "203 dpi", 203, 203), true)
+            .addResolution(new PrintAttributes.Resolution("600", "600 dpi", 600, 600), true)
             .setColorModes(PrintAttributes.COLOR_MODE_MONOCHROME, PrintAttributes.COLOR_MODE_MONOCHROME)
             .setMinMargins(new PrintAttributes.Margins(100, 0, 100, 0))
             .build();
