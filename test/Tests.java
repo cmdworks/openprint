@@ -1,6 +1,9 @@
 package com.mfc.print;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 
@@ -9,6 +12,7 @@ public class Tests {
     public static void main(String[] args) throws Exception {
         dots();
         job();
+        net();
         System.out.println("OK");
     }
 
@@ -101,5 +105,43 @@ public class Tests {
         job("cover open after", new FakeLink(a(0x12, 0x16), a(0x12), a(-1)), 1, "The printer cover is open. The slip may be incomplete.");
         job("never finishes", new FakeLink(a(0x12), a(0x12), a(-1)), 1, false);
         job("stops answering", new FakeLink(a(0x12, -1), a(0x12, -1), a(0)), 1, false);
+    }
+
+    static void refused(Runnable r, String what) {
+        try {
+            r.run();
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+        throw new AssertionError(what + " was accepted");
+    }
+
+    private static void net() throws Exception {
+        check(NetLink.address("192.168.1.50", "").equals("192.168.1.50:9100"), "usual port");
+        check(NetLink.address(" 10.0.0.7 ", "9101").equals("10.0.0.7:9101"), "own port");
+        for (String host : new String[] {"", "999.1.1.1", "1.2.3", "printer", "1.2.3.4.5"}) refused(() -> NetLink.address(host, ""), host);
+        for (String port : new String[] {"0", "70000", "x"}) refused(() -> NetLink.address("10.0.0.7", port), port);
+
+        // A pretend Wi-Fi printer that never answers.
+        byte[] data = new byte[300_000];
+        new java.util.Random(1).nextBytes(data);
+        java.io.ByteArrayOutputStream got = new java.io.ByteArrayOutputStream();
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread printer = new Thread(() -> {
+                try (Socket s = server.accept()) {
+                    byte[] buf = new byte[4096];
+                    for (int n; (n = s.getInputStream().read(buf)) > 0; ) got.write(buf, 0, n);
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
+                }
+            });
+            printer.start();
+            try (Link link = NetLink.open("127.0.0.1:" + server.getLocalPort())) {
+                check(!Job.run(link, data), "a silent printer is not confirmed");
+            }
+            printer.join(5000);
+        }
+        byte[] all = got.toByteArray(); // two questions of three bytes come first
+        check(Arrays.equals(Arrays.copyOfRange(all, 6, all.length), data), "every byte arrives");
     }
 }

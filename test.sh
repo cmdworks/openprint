@@ -5,5 +5,5 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 src="$here/src/com/mfc/print"
-javac -encoding utf-8 -d "$out" "$src/Dots.java" "$src/Link.java" "$src/Job.java" "$here/test/Tests.java"
+javac -encoding utf-8 -d "$out" "$src/Dots.java" "$src/Link.java" "$src/Job.java" "$src/NetLink.java" "$here/test/Tests.java"
 java -cp "$out" com.mfc.print.Tests

@@ -23,10 +23,6 @@ final class Printer {
         SharedPreferences prefs = prefs(c);
         String address = prefs.getString("address", null);
         if (address == null) throw new Exception("no printer chosen. Open MFC Print and choose one.");
-        BluetoothAdapter adapter = ((BluetoothManager) c.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
-        if (adapter == null || !adapter.isEnabled()) throw new Exception("Bluetooth is off.");
-        try { adapter.cancelDiscovery(); } catch (SecurityException ignored) { }
-
         final int dark = prefs.getInt("dark", 1);
         final ByteArrayOutputStream pages = new ByteArrayOutputStream();
         final Doc.Page add = (bmp, photo) -> {
@@ -40,13 +36,24 @@ final class Printer {
         for (int i = 0; i < copies; i++) pages.writeTo(job);
         byte[] data = job.toByteArray();
 
-        try (Link link = open(c, prefs, adapter.getRemoteDevice(address))) {
+        try (Link link = open(c, type(prefs), address)) {
             return Job.run(link, data);
         }
     }
 
-    private static Link open(Context c, SharedPreferences prefs, BluetoothDevice device) throws IOException {
-        if (prefs.getBoolean("le", false)) return LowEnergyLink.open(c, device);
+    /** "bt", "le", "net" or "usb". Printers chosen before version 0.6 saved only whether they were LE. */
+    static String type(SharedPreferences prefs) { return prefs.getString("type", prefs.getBoolean("le", false) ? "le" : "bt"); }
+
+    static boolean bluetooth(SharedPreferences prefs) { return type(prefs).equals("bt") || type(prefs).equals("le"); }
+
+    private static Link open(Context c, String type, String address) throws IOException {
+        if (type.equals("net")) return NetLink.open(address);
+        if (type.equals("usb")) return UsbLink.open(c, address);
+        BluetoothAdapter adapter = ((BluetoothManager) c.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
+        if (adapter == null || !adapter.isEnabled()) throw new IOException("Bluetooth is off.");
+        try { adapter.cancelDiscovery(); } catch (SecurityException ignored) { }
+        BluetoothDevice device = adapter.getRemoteDevice(address);
+        if (type.equals("le")) return LowEnergyLink.open(c, device);
         try {
             return BluetoothLink.open(device);
         } catch (IOException classic) {

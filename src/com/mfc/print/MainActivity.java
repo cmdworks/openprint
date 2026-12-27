@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.PendingIntent;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
@@ -13,6 +14,8 @@ import android.bluetooth.le.ScanResult;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -21,6 +24,7 @@ import android.provider.Settings;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -29,6 +33,7 @@ import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.text.InputType;
 import android.text.SpannableString;
 import android.text.style.ForegroundColorSpan;
 import android.util.Base64;
@@ -49,6 +54,7 @@ import java.util.zip.GZIPInputStream;
 @SuppressLint("MissingPermission")
 public class MainActivity extends Activity {
     private static final int BLUE = 0xFF1557D6, INK = 0xFF111827, GREY = 0xFF6B7280, PAGE = 0xFFF1F3F6, LINE = 0xFFE5E7EB;
+    private static final int PRINTING = 1, CHOOSING = 2; // why permission was asked
     private static final int PRINT = 0, RECENT = 1, SETTINGS = 2;
     private static final String[] TABS = {"Print", "Recent", "Settings"};
     private static final int[] ICONS = {R.drawable.ic_print, R.drawable.ic_recent, R.drawable.ic_settings};
@@ -123,7 +129,7 @@ public class MainActivity extends Activity {
         File[] slips = Doc.recent(this);
         current = newest = slips.length > 0 ? slips[0] : null;
         show(state == null ? PRINT : state.getInt("tab", PRINT));
-        askPermissions();
+        if (prefs.getString("address", null) == null || Printer.bluetooth(prefs)) askPermissions(PRINTING);
         if (state == null) receive(getIntent());
     }
 
@@ -393,9 +399,17 @@ public class MainActivity extends Activity {
         auto.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("auto", on).apply());
         web.addView(auto, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView version = text(settingsList, "Version 0.5", 12, GREY);
+        TextView version = text(settingsList, "Version " + version(), 12, GREY);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(20), 0, dp(20));
+    }
+
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            return "";
+        }
     }
 
     private LinearLayout section(String name) {
@@ -518,71 +532,146 @@ public class MainActivity extends Activity {
             : new String[] {Manifest.permission.ACCESS_FINE_LOCATION};
     }
 
-    private boolean askPermissions() {
-        for (String p : needed()) {
-            if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(needed(), 1);
-                return false;
-            }
-        }
+    private boolean allowed() {
+        for (String p : needed()) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) return false;
         return true;
     }
 
-    private BluetoothAdapter adapter() {
-        BluetoothAdapter a = ((BluetoothManager) getSystemService(BLUETOOTH_SERVICE)).getAdapter();
-        if (a == null || !a.isEnabled()) {
-            status.setText("Turn Bluetooth on, then try again.");
-            return null;
-        }
-        return a;
+    private boolean askPermissions(int why) {
+        if (allowed()) return true;
+        requestPermissions(needed(), why);
+        return false;
+    }
+
+    @Override public void onRequestPermissionsResult(int why, String[] permissions, int[] results) {
+        if (why != CHOOSING) return;
+        if (allowed()) choosePrinter();
+        else status.setText("Allow Nearby devices for MFC Print in Android's settings, to use a Bluetooth printer.");
+    }
+
+    private void choose(String type, String address, String name) {
+        prefs.edit().putString("type", type).putBoolean("le", type.equals("le"))
+            .putString("address", address).putString("name", name).apply();
+        status.setText("");
+        refresh();
     }
 
     /** Paired printers first; nearby LE printers, which often are not paired, appear as they are found. */
     private void choosePrinter() {
-        if (!askPermissions()) return;
-        BluetoothAdapter a = adapter();
-        if (a == null) return;
-        final List<BluetoothDevice> devices = new ArrayList<>();
-        final List<Boolean> le = new ArrayList<>();
         final ArrayAdapter<String> list = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1);
-        for (BluetoothDevice d : a.getBondedDevices()) {
-            boolean onlyLe = d.getType() == BluetoothDevice.DEVICE_TYPE_LE;
-            devices.add(d);
-            le.add(onlyLe);
-            list.add(d.getName() + (onlyLe ? "  (paired, LE)" : "  (paired)"));
+        final List<Runnable> picks = new ArrayList<>();
+        BluetoothManager manager = (BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
+        final BluetoothAdapter a = manager == null ? null : manager.getAdapter();
+        BluetoothLeScanner scanner = null;
+        ScanCallback found = null;
+
+        for (UsbDevice d : UsbLink.printers(this)) {
+            String name = d.getProductName() == null ? "USB printer" : d.getProductName();
+            list.add(name + "  (USB, Beta)");
+            picks.add(() -> {
+                choose("usb", UsbLink.address(d), name);
+                allowUsb(d);
+            });
         }
-        final BluetoothLeScanner scanner = a.getBluetoothLeScanner();
-        final ScanCallback found = new ScanCallback() {
-            @Override public void onScanResult(int type, ScanResult r) {
-                BluetoothDevice d = r.getDevice();
-                if (d.getName() == null || devices.contains(d)) return;
-                devices.add(d);
-                le.add(true);
-                list.add(d.getName() + "  (nearby, LE)");
+        list.add("Add Wi-Fi printer\u2026  (Beta)");
+        picks.add(this::addWifi);
+        if (a != null && !allowed()) {
+            list.add("Find Bluetooth printers\u2026");
+            picks.add(() -> askPermissions(CHOOSING));
+        } else if (a != null && !a.isEnabled()) {
+            list.add("Turn Bluetooth on\u2026");
+            picks.add(() -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
+        } else if (a != null) {
+            final List<BluetoothDevice> devices = new ArrayList<>(a.getBondedDevices());
+            int top = 0;
+            for (BluetoothDevice d : devices) {
+                boolean le = d.getType() == BluetoothDevice.DEVICE_TYPE_LE;
+                list.insert(d.getName() + (le ? "  (paired, LE)" : "  (paired)"), top);
+                picks.add(top++, () -> choose(le ? "le" : "bt", d.getAddress(), d.getName()));
             }
-        };
-        if (scanner != null) scanner.startScan(found);
+            scanner = a.getBluetoothLeScanner();
+            found = new ScanCallback() {
+                @Override public void onScanResult(int type, ScanResult r) {
+                    BluetoothDevice d = r.getDevice();
+                    if (d.getName() == null || devices.contains(d)) return;
+                    devices.add(d);
+                    picks.add(() -> choose("le", d.getAddress(), d.getName()));
+                    list.add(d.getName() + "  (nearby, LE)");
+                }
+            };
+            if (scanner != null) scanner.startScan(found);
+        }
+        final BluetoothLeScanner scanning = scanner;
+        final ScanCallback stop = found;
         new AlertDialog.Builder(this)
             .setTitle("Choose your printer")
-            .setAdapter(list, (dialog, i) -> {
-                prefs.edit().putString("address", devices.get(i).getAddress())
-                    .putString("name", devices.get(i).getName()).putBoolean("le", le.get(i)).apply();
-                status.setText("");
-                refresh();
-            })
-            .setOnDismissListener(dialog -> { if (scanner != null && a.isEnabled()) scanner.stopScan(found); })
+            .setAdapter(list, (dialog, i) -> picks.get(i).run())
+            .setOnDismissListener(dialog -> { if (scanning != null && a.isEnabled()) scanning.stopScan(stop); })
             .show();
     }
 
-    private void print(final List<File> slips) {
-        if (printing || !askPermissions()) return;
-        BluetoothAdapter a = adapter();
-        if (a == null) return;
+    private void addWifi() {
+        LinearLayout form = column();
+        form.setPadding(dp(24), dp(8), dp(24), 0);
+        final EditText host = new EditText(this), port = new EditText(this);
+        host.setHint("IP address, such as 192.168.1.50");
+        port.setHint("Port (usually 9100)");
+        host.setInputType(InputType.TYPE_CLASS_PHONE); // digits and dots
+        port.setInputType(InputType.TYPE_CLASS_NUMBER);
+        form.addView(host);
+        form.addView(port);
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("Wi-Fi printer")
+            .setMessage("The printer's own test page usually shows its IP address.")
+            .setView(form)
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+            .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> { // stays open on a mistake
+            try {
+                String address = NetLink.address(host.getText().toString(), port.getText().toString());
+                choose("net", address, "Wi-Fi " + address);
+                dialog.dismiss();
+            } catch (IllegalArgumentException e) {
+                host.setError(e.getMessage());
+                host.requestFocus();
+            }
+        });
+    }
+
+    /** Android remembers the answer until the cable is unplugged. */
+    private void allowUsb(UsbDevice d) {
+        UsbManager usb = (UsbManager) getSystemService(USB_SERVICE);
+        if (usb.hasPermission(d)) return;
+        Intent answer = new Intent("com.mfc.print.USB").setPackage(getPackageName());
+        usb.requestPermission(d, PendingIntent.getBroadcast(this, 0, answer, PendingIntent.FLAG_IMMUTABLE));
+        status.setText("Allow the USB printer when Android asks, then tap Print.");
+    }
+
+    /** Whether the chosen printer can be tried; if not, the user is told or asked what is missing. */
+    private boolean ready() {
         String address = prefs.getString("address", null);
         if (address == null) {
             choosePrinter();
-            return;
+            return false;
         }
+        if (Printer.type(prefs).equals("usb")) {
+            for (UsbDevice d : UsbLink.printers(this)) {
+                if (!UsbLink.address(d).equals(address) || ((UsbManager) getSystemService(USB_SERVICE)).hasPermission(d)) continue;
+                allowUsb(d);
+                return false;
+            }
+        }
+        if (!Printer.bluetooth(prefs)) return true;
+        if (!askPermissions(PRINTING)) return false;
+        BluetoothManager manager = (BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
+        if (manager != null && manager.getAdapter() != null && manager.getAdapter().isEnabled()) return true;
+        status.setText("Turn Bluetooth on, then try again.");
+        return false;
+    }
+
+    private void print(final List<File> slips) {
+        if (printing || !ready()) return;
         final int width = width(), copies = copies(), count = slips.size();
         printing = true;
         for (Button b : new Button[] {printButton, allButton}) {

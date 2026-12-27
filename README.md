@@ -1,12 +1,13 @@
 # openprint (MFC Print)
 
-Android app for Bluetooth thermal printers, 58 mm and 80 mm. Plain Java, no Gradle and no libraries.
+Android app for thermal printers, 58 mm and 80 mm. Plain Java, no Gradle and no libraries.
 
 - Preview with zoom, saved printer, paper width, darkness, copies and recent slips.
-- Ordinary Bluetooth and Bluetooth LE, ESC/POS.
+- Ordinary Bluetooth and Bluetooth LE, ESC/POS. Wi-Fi (port 9100) and USB printers are in Beta.
+- Says when the paper is out or the cover is open, and "Printed" only when the printer confirms it.
 - Appears in Android's printer list, so any app's **Print** can use it
   (turn it on once under Android Settings → Printing).
-- Takes a shared PDF or picture.
+- Takes shared PDFs and pictures, up to 20 at once. Photos print in dot patterns.
 - Takes an `intent:` link from a web page:
   `intent://slip#Intent;scheme=mfcprint;package=com.mfc.print;S.gz=<data>;end`, where `<data>` is
   base64 of gzip of `MFC1`, then for each page its width and height (16-bit, big-endian) and the
@@ -17,6 +18,8 @@ Android app for Bluetooth thermal printers, 58 mm and 80 mm. Plain Java, no Grad
     ANDROID_HOME=<sdk> KEYSTORE=<file> ./build.sh
 
 Needs a JDK, `platforms;android-34` and `build-tools;35.0.0`. The app is written to `out/mfc-print.apk`.
+
+`./test.sh` runs the checks that need no phone.
 
 Raise `--version-code` in `build.sh` for each release, and always sign with the same keystore
 (alias `mfc`, password `android`), or phones must uninstall before they can update. Keep the
