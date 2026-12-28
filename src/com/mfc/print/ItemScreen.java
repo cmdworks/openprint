@@ -22,8 +22,8 @@ final class ItemScreen {
         fill[0] = () -> {
             form.removeAllViews();
             for (Item item : owner.store.items())
-                form.addView(owner.shop.link(item.name + "  \u00b7  \u20b9" + Money.show(item.price, false) + " / " + item.unit,
-                    () -> edit(item, () -> { fill[0].run(); changed.run(); })));
+                form.addView(owner.shop.link(item.name + "  \u00b7  \u20b9" + Money.show(item.price, false) + " / " + item.unit + (item.stock == null ? "" : "  \u00b7  " + item.left()),
+                    () -> edit(item, item.code, () -> { fill[0].run(); changed.run(); })));
             if (form.getChildCount() == 0) {
                 TextView empty = new TextView(owner);
                 empty.setText("No saved items yet. Add what you sell often, to bill it with one tap.");
@@ -32,15 +32,21 @@ final class ItemScreen {
             }
         };
         fill[0].run();
-        list.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> edit(null, () -> { fill[0].run(); changed.run(); }));
+        list.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> edit(null, "", () -> { fill[0].run(); changed.run(); }));
     }
 
-    private void edit(Item old, Runnable done) {
+    /** @param code the barcode to start with, such as one just scanned that no item has. */
+    void edit(Item old, String code, Runnable done) {
         LinearLayout form = owner.shop.form();
         EditText name = owner.shop.field(form, "Item name", old == null ? "" : old.name, 60);
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         RadioGroup units = owner.bills.units(form, old == null ? "pcs" : old.unit);
         EditText price = owner.bills.number(form, "Price in rupees", old == null ? "" : Money.show(old.price, false).replace(",", ""));
+        String count = old == null || old.stock == null ? "" : Money.quantity(old.stock);
+        EditText stock = owner.bills.number(form, "In stock (leave empty if you do not count it)", count);
+        EditText bars = owner.shop.field(form, "Barcode (optional)", code, 40);
+        bars.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        form.addView(owner.shop.link("Scan the barcode", () -> owner.scan(bars::setText)));
         AlertDialog.Builder builder = owner.shop.dialog(old == null ? "New item" : "Change item", form);
         if (old != null) builder.setNeutralButton("Delete", (d, w) -> new AlertDialog.Builder(owner)
             .setMessage("Delete " + old.name + " from saved items? Saved bills are not changed.")
@@ -55,8 +61,13 @@ final class ItemScreen {
             EditText asked = price;
             try {
                 long each = Money.parse(ShopScreen.text(price), 2);
+                asked = stock;
+                String left = ShopScreen.text(stock); // one below zero, from selling more than was counted, may stay
+                Long much = left.isEmpty() ? null : left.equals(count) ? old.stock : (Long) Money.parse(left, 3);
                 asked = name;
-                owner.store.keep(new Item(old == null ? 0 : old.id, ShopScreen.text(name), BillScreen.chosen(units), each));
+                Item same = owner.store.find(ShopScreen.text(bars));
+                if (same != null && (old == null || same.id != old.id)) asked = bars;
+                owner.store.keep(new Item(old == null ? 0 : old.id, ShopScreen.text(name), BillScreen.chosen(units), each, ShopScreen.text(bars), much));
                 dialog.dismiss();
                 done.run();
             } catch (IllegalArgumentException e) {

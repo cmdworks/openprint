@@ -10,8 +10,12 @@ final class Bill {
     static final class Line {
         final String name, unit;
         final long quantity, rate; // thousandths, paise
+        final long item; // the saved item it came from, or 0
 
-        Line(String name, long quantity, String unit, long rate) {
+        Line(String name, long quantity, String unit, long rate) { this(name, quantity, unit, rate, 0); }
+
+        Line(String name, long quantity, String unit, long rate, long item) {
+            this.item = item;
             this.name = name.trim().isEmpty() ? "Item" : name.trim();
             this.quantity = quantity;
             this.unit = unit;
@@ -41,6 +45,17 @@ final class Bill {
         if (lines.size() >= MAX_LINES) throw new IllegalArgumentException("A bill can have at most " + MAX_LINES + " items");
         check(total() + line.total());
         lines.add(line);
+    }
+
+    /** One more of a scanned item, on the line it already has if the price is the same. */
+    void sell(Item item) {
+        for (int i = 0; i < lines.size(); i++) {
+            Line l = lines.get(i);
+            if (l.item != item.id || l.rate != item.price || !l.unit.equals(item.unit)) continue;
+            put(i, new Line(l.name, l.quantity + 1000, l.unit, l.rate, l.item));
+            return;
+        }
+        add(new Line(item.name, 1000, item.unit, item.price, item.id));
     }
 
     /** Replaces a line, keeping the old one if the new total would be too large. */

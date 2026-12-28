@@ -12,7 +12,9 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -20,6 +22,7 @@ import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -38,6 +41,7 @@ final class BillScreen {
     private TextView total;
     private File slip; // the last bill drawn for printing
     private String slipMade;
+    private boolean scanning; // a scanner is typing, so keep its box ready
 
     BillScreen(MainActivity owner, ShopScreen shop) {
         this.owner = owner;
@@ -231,19 +235,44 @@ final class BillScreen {
         start(next);
     }
 
-    /** Saved items as large buttons, two across; with many, a box to find one. */
+    /** Saved items as large buttons, two across, and a box to find one by name or barcode. */
     private void saleGrid() {
         List<Item> items = store.items();
         if (items.isEmpty()) {
-            content.addView(shop.link("Save the items you sell often", () -> owner.itemList()));
+            LinearLayout row = new LinearLayout(owner);
+            row.addView(shop.link("Save the items you sell often", () -> owner.itemList()), new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(shop.link("Scan", () -> owner.scan(this::scanned)));
+            content.addView(row);
             return;
         }
-        EditText search = items.size() > 8 ? shop.field(content, "Search items", "", 60) : null;
+        LinearLayout find = new LinearLayout(owner);
+        EditText search = shop.field(find, "Search or scan", "", 60);
+        search.setLayoutParams(new LinearLayout.LayoutParams(0, owner.dp(48), 1));
+        search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        search.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        search.setOnEditorActionListener((v, action, key) -> { // a cable or Bluetooth scanner types the number, then Enter
+            String typed = ShopScreen.text(search);
+            if (store.find(typed) == null && !typed.matches("[0-9]{6,}")) return false; // just a search
+            if (key == null || key.getAction() == KeyEvent.ACTION_DOWN) search.post(() -> {
+                scanning = true;
+                scanned(typed);
+            });
+            return true;
+        });
+        // letting go of Enter reaches the box made after the scan, and would move on to the next button
+        search.setOnKeyListener((v, key, event) -> key == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_UP);
+        if (scanning) search.post(search::requestFocus); // ready for the next one, once it is on the screen
+        scanning = false;
+        TextView scan = shop.link("Scan", () -> owner.scan(this::scanned));
+        scan.setContentDescription("Scan a barcode with the camera");
+        scan.setPadding(owner.dp(16), 0, owner.dp(8), 0);
+        find.addView(scan);
+        content.addView(find);
         LinearLayout grid = owner.column();
         content.addView(grid);
         Runnable fill = () -> {
             grid.removeAllViews();
-            String wanted = search == null ? "" : search.getText().toString();
+            String wanted = search.getText().toString();
             LinearLayout row = null;
             for (Item item : items) {
                 if (!Item.matches(item.name, wanted)) continue;
@@ -251,7 +280,7 @@ final class BillScreen {
                     row = new LinearLayout(owner);
                     grid.addView(row);
                 }
-                Button b = owner.button(item.name + "\n\u20b9" + Money.show(item.price, false) + " / " + item.unit,
+                Button b = owner.button(item.name + "\n\u20b9" + Money.show(item.price, false) + " / " + item.unit + (item.stock == null ? "" : "\n" + item.left()),
                     Color.WHITE, MainActivity.INK, v -> editLine(-1, item));
                 b.setTextSize(15);
                 b.setMinHeight(owner.dp(60));
@@ -260,10 +289,33 @@ final class BillScreen {
                 row.addView(b, half);
             }
             if (row != null && row.getChildCount() == 1) // keep a lone button half as wide
-                row.addView(new View(owner), new LinearLayout.LayoutParams(0, 1, 1));
+                row.addView(new View(owner), new LinearLayout.LayoutParams(0, -1, 1)); // a fixed height would shrink the row to it
         };
-        if (search != null) search.addTextChangedListener(changed(fill));
+        search.addTextChangedListener(changed(fill));
         fill.run();
+    }
+
+    /** Puts a scanned item on the bill: one piece at once, or a weight to type. */
+    private void scanned(String code) {
+        if (bill.number != 0) return; // saved while the camera was open
+        Item item = store.find(code);
+        if (item == null) {
+            refresh(); // empties the box, or the next scan would be added to this one
+            new AlertDialog.Builder(owner).setMessage("No saved item has the barcode " + code + ".")
+                .setPositiveButton("Save as new item", (d, w) -> owner.items.edit(null, code, () -> scanned(code)))
+                .setNegativeButton("Close", null).show();
+        } else if (!item.unit.equals("pcs")) {
+            refresh();
+            editLine(-1, item);
+        } else {
+            try {
+                bill.sell(item);
+                start(bill);
+                Toast.makeText(owner, item.name + " added", Toast.LENGTH_SHORT).show();
+            } catch (IllegalArgumentException e) {
+                say(e.getMessage());
+            }
+        }
     }
 
     /**
@@ -308,7 +360,7 @@ final class BillScreen {
                 long much = Money.parse(ShopScreen.text(quantity), 3);
                 asked = rate;
                 long each = Money.parse(ShopScreen.text(rate), 2);
-                Bill.Line line = new Bill.Line(ShopScreen.text(name), much, chosen(units), each);
+                Bill.Line line = new Bill.Line(ShopScreen.text(name), much, chosen(units), each, old != null ? old.item : preset != null ? preset.id : 0);
                 if (at < 0) bill.add(line);
                 else bill.put(at, line);
                 dialog.dismiss();

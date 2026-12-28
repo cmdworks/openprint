@@ -50,7 +50,7 @@ final class Backup {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(bytes);
         out.writeInt(MAGIC);
-        out.writeInt(1);
+        out.writeInt(2);
         out.writeInt(data.shop.size());
         for (Map.Entry<String, String> e : data.shop.entrySet()) {
             put(out, e.getKey());
@@ -62,6 +62,8 @@ final class Backup {
             put(out, i.name);
             put(out, i.unit);
             out.writeLong(i.price);
+            put(out, i.code);
+            put(out, i.stock == null ? "" : i.stock.toString());
         }
         out.writeInt(data.bills.size());
         for (Row r : data.bills) {
@@ -97,11 +99,18 @@ final class Backup {
         crc.update(file, 0, file.length - 4);
         if ((int) crc.getValue() != new DataInputStream(new ByteArrayInputStream(file, file.length - 4, 4)).readInt())
             throw new IOException("The backup file is damaged.");
-        if (in.readInt() != 1) throw new IOException("This backup is from a newer version of MFC Print.");
+        int version = in.readInt(); // 2 added barcodes and stock
+        if (version != 1 && version != 2) throw new IOException("This backup is from a newer version of MFC Print.");
         Data data = new Data();
         for (int i = count(in); i > 0; i--) data.shop.put(get(in), get(in));
         try {
-            for (int i = count(in); i > 0; i--) data.items.add(new Item(in.readLong(), get(in), get(in), in.readLong()));
+            for (int i = count(in); i > 0; i--) {
+                long id = in.readLong();
+                String name = get(in), unit = get(in);
+                long price = in.readLong();
+                String code = version < 2 ? "" : get(in), stock = version < 2 ? "" : get(in);
+                data.items.add(new Item(id, name, unit, price, code, stock.isEmpty() ? null : Long.valueOf(stock)));
+            }
         } catch (IllegalArgumentException e) {
             throw new IOException("The backup file is damaged.");
         }

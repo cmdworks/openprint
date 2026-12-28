@@ -1,12 +1,13 @@
 # openprint (MFC Print)
 
-Android app for thermal printers, 58 mm and 80 mm, and Wi-Fi inkjet or laser printers. Plain Java, no Gradle and no libraries.
+Android app for thermal printers, 58 mm and 80 mm, and for inkjet, laser and dot-matrix printers. Plain Java, no Gradle and no libraries.
 
 - Your shop name and logo, and three editable bill templates: simple, item table and small.
 - Preview with zoom, saved printer, paper width, darkness, copies and recent slips.
 - Ordinary Bluetooth and Bluetooth LE, ESC/POS. Wi-Fi (port 9100) and USB printers are in Beta.
-- Wi-Fi inkjet and laser printers that take IPP with PWG Raster (most AirPrint and Mopria ones),
-  in grey on A4. Beta.
+- Inkjet and laser printers on A4, in colour or grey, by Wi-Fi or USB: those that take PWG or Apple
+  Raster (most AirPrint and Mopria ones), and lasers that take PCL 5 (black only). Beta.
+- Dot-matrix printers that take ESC/P, with 24 or 9 pins, by Wi-Fi or USB. Beta.
 - Says when the paper is out or the cover is open, and "Printed" only when the printer confirms it.
 - Appears in Android's printer list, so any app's **Print** can use it
   (turn it on once under Android Settings → Printing).
@@ -15,6 +16,8 @@ Android app for thermal printers, 58 mm and 80 mm, and Wi-Fi inkjet or laser pri
   picture. Saved bills are numbered and kept on the phone.
 - Saved items to sell with a tap; Cash, UPI or Due on each bill; history with daily totals; backup to
   a file and restore on a new phone.
+- Barcodes on items (EAN-13, EAN-8 and UPC-A by camera; any kind with a USB or Bluetooth scanner that
+  types), and stock counts that go down with each bill and back up if it is cancelled.
 - Optional paper cut and cash drawer.
 - Takes an `intent:` link from a web page:
   `intent://slip#Intent;scheme=mfcprint;package=com.mfc.print;S.gz=<data>;end`, where `<data>` is

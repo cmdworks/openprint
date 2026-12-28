@@ -27,6 +27,8 @@ public class Tests {
         cable();
         pins();
         ipp();
+        sale();
+        barcode();
         System.out.println("OK");
     }
 
@@ -298,12 +300,12 @@ public class Tests {
     private static void item() {
         for (Object[] bad : new Object[][] {{"  ", 100L}, {"Rohu", -1L}}) {
             try {
-                new Item(0, (String) bad[0], "kg", (Long) bad[1]);
+                new Item(0, (String) bad[0], "kg", (Long) bad[1], "", null);
                 throw new AssertionError("a bad item was taken");
             } catch (IllegalArgumentException expected) { }
         }
         try {
-            new Item(0, "Rohu", "sack", 100);
+            new Item(0, "Rohu", "sack", 100, "", null);
             throw new AssertionError("an unknown unit was taken");
         } catch (IllegalArgumentException expected) { }
         check(Backup.shopKey("name") && Backup.shopKey("table.qr") && !Backup.shopKey("asked") && !Backup.shopKey("x.qr"), "shop keys");
@@ -341,7 +343,8 @@ public class Tests {
     private static void backup() throws IOException {
         Backup.Data d = new Backup.Data();
         d.shop.put("name", "মাছ ঘর");
-        d.items.add(new Item(3, "রুই", "kg", 10000));
+        d.items.add(new Item(3, "রুই", "kg", 10000, "8901030865275", 7500L));
+        d.items.add(new Item(4, "Katla", "kg", 11500, "", null));
         d.bills.add(new Backup.Row(7, 123456789L, 500, "Due", true, "{\"n\":1}"));
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         Backup.write(out, d);
@@ -349,11 +352,27 @@ public class Tests {
         Backup.Data back = Backup.read(new java.io.ByteArrayInputStream(file));
         check(back.shop.equals(d.shop) && back.logo.length == 0, "shop and logo");
         Item i = back.items.get(0);
-        check(back.items.size() == 1 && i.id == 3 && i.name.equals("রুই") && i.unit.equals("kg") && i.price == 10000, "item");
+        check(back.items.size() == 2 && i.id == 3 && i.name.equals("রুই") && i.unit.equals("kg") && i.price == 10000, "item");
         Backup.Row r = back.bills.get(0);
         check(back.bills.size() == 1 && r.number == 7 && r.time == 123456789L && r.total == 500 && r.paid.equals("Due")
             && r.cancelled && r.body.equals("{\"n\":1}"), "bill");
+        check(i.code.equals("8901030865275") && i.stock == 7500 && back.items.get(1).stock == null, "barcode and stock");
         refused(Arrays.copyOf(file, file.length / 2), "half a file");
+
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream(); // as version 1.0 wrote it
+        java.io.DataOutputStream old = new java.io.DataOutputStream(bytes);
+        for (int n : new int[] {0x4D464342, 1, 0, 1, 0, 3, 4}) old.writeInt(n); // no shop details, one item, number 3
+        old.writeBytes("Rohu");
+        old.writeInt(2);
+        old.writeBytes("kg");
+        old.writeLong(10000);
+        old.writeInt(0);
+        old.writeInt(0);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(bytes.toByteArray());
+        old.writeInt((int) crc.getValue());
+        i = Backup.read(new java.io.ByteArrayInputStream(bytes.toByteArray())).items.get(0);
+        check(i.id == 3 && i.name.equals("Rohu") && i.price == 10000 && i.code.isEmpty() && i.stock == null, "a backup from 1.0");
         byte[] changed = file.clone();
         changed[20] ^= 1;
         refused(changed, "a changed byte");
@@ -450,6 +469,74 @@ public class Tests {
             for (int y = 0; y < tall; y++)
                 for (int x = 0; x < wide; x++)
                     check(paper[y][x] == ((dots[y * stride + x / 8] & 0x80 >> x % 8) != 0), (nine ? "9" : "24") + " pins at " + x + "," + y);
+        }
+    }
+
+    private static void sale() {
+        Item soap = new Item(5, "Soap", "pcs", 4000, "012345678905", 2500L);
+        check(soap.code.equals("0012345678905"), "a 12-digit code is the same as its 13-digit form");
+        check(Item.code(" 0012345678905 ").equals(soap.code) && Item.code("AB-12").equals("AB-12"), "codes");
+        check(soap.left().equals("2.5 left") && new Item(1, "x", "kg", 1, "", 0L).left().equals("none left")
+            && new Item(1, "x", "kg", 1, "", null).left().isEmpty(), "what is left");
+        Bill bill = new Bill();
+        bill.sell(soap);
+        bill.sell(soap);
+        check(bill.lines.size() == 1 && bill.lines.get(0).quantity == 2000 && bill.lines.get(0).item == 5, "a second scan adds one more");
+        bill.sell(new Item(5, "Soap", "pcs", 4500, "", null));
+        check(bill.lines.size() == 2 && bill.total() == 12500, "a new price is a new line");
+    }
+
+    private static final String[] LEFT = {"0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"};
+    private static final String[] FIRST = {"LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL"};
+
+    /** The bars of an EAN-13 or EAN-8 code, 1 for black, from the published tables. */
+    private static String bars(String code) {
+        String sides = code.length() == 13 ? FIRST[code.charAt(0) - '0'] : "LLLL";
+        int from = code.length() == 13 ? 1 : 0, half = sides.length();
+        StringBuilder all = new StringBuilder("101");
+        for (int i = 0; i < half * 2; i++) {
+            String left = LEFT[code.charAt(from + i) - '0'];
+            String right = left.replace('0', 'x').replace('1', '0').replace('x', '1');
+            if (i == half) all.append("01010");
+            all.append(i >= half ? right : sides.charAt(i) == 'L' ? left : new StringBuilder(right).reverse());
+        }
+        return all.append("101").toString();
+    }
+
+    /** A camera's view of a code: uneven light, blur and noise, held upright (turned) or upside down. */
+    private static String seen(String bars, double each, boolean turned, boolean flipped, int noise) {
+        int w = 640, h = 480;
+        byte[] view = new byte[w * h];
+        java.util.Random r = new java.util.Random(4);
+        int along = turned ? h : w;
+        double start = (along - bars.length() * each) / 2;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int a = turned ? y : x;
+                if (flipped) a = along - 1 - a;
+                double dark = 0;
+                for (int k = 0; k < 8; k++) { // each camera dot sees a little of its neighbours
+                    double at = (a - 0.5 + k / 4.0 - start) / each;
+                    if (at >= 0 && at < bars.length() && bars.charAt((int) at) == '1') dark += 1 / 8.0;
+                }
+                double light = 120 + 100.0 * x / w;
+                view[y * w + x] = (byte) Math.max(0, Math.min(255, light * (1 - 0.8 * dark) + r.nextInt(2 * noise + 1) - noise));
+            }
+        return Barcode.read(view, w, h);
+    }
+
+    private static void barcode() {
+        for (String code : new String[] {"8901030865275", "4006381333931", "0012345678905", "96385074"}) {
+            String bars = bars(code);
+            for (int way = 0; way < 4; way++)
+                for (double each : new double[] {2.3, 3, 4.1})
+                    check(code.equals(seen(bars, each, way > 1, way % 2 == 1, 8)), code + " held way " + way + " at " + each);
+        }
+        check(seen(bars("8901030865279"), 3, false, false, 0) == null, "a wrong check digit");
+        byte[] view = new byte[640 * 480];
+        for (int i = 0; i < 200; i++) {
+            new java.util.Random(i).nextBytes(view);
+            check(Barcode.read(view, 640, 480) == null, "nothing there");
         }
     }
 

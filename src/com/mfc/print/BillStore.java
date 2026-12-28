@@ -21,7 +21,7 @@ final class BillStore extends SQLiteOpenHelper {
     private final Context context;
 
     BillStore(Context c) {
-        super(c, "bills.db", null, 3);
+        super(c, "bills.db", null, 4);
         context = c;
     }
 
@@ -53,7 +53,7 @@ final class BillStore extends SQLiteOpenHelper {
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE bills (number INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER, total INTEGER, body TEXT)");
         db.execSQL("CREATE TABLE draft (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT)");
-        onUpgrade(db, 1, 3);
+        onUpgrade(db, 1, 4);
     }
 
     /** Only adds, so an update never loses a bill. */
@@ -63,19 +63,33 @@ final class BillStore extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE bills ADD COLUMN paid TEXT NOT NULL DEFAULT 'Cash'");
             db.execSQL("ALTER TABLE bills ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0");
         }
+        if (from < 4) {
+            db.execSQL("ALTER TABLE items ADD COLUMN code TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE items ADD COLUMN stock INTEGER"); // null: not counted
+        }
     }
 
     synchronized List<Item> items() {
         List<Item> all = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT id, name, unit, price FROM items ORDER BY name COLLATE NOCASE", null)) {
-            while (c.moveToNext()) all.add(new Item(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3)));
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT id, name, unit, price, code, stock FROM items ORDER BY name COLLATE NOCASE", null)) {
+            while (c.moveToNext()) all.add(new Item(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getString(4), c.isNull(5) ? null : c.getLong(5)));
         }
         return all;
     }
 
+    /** The item with this barcode, or null. */
+    synchronized Item find(String code) {
+        String wanted = Item.code(code);
+        if (!wanted.isEmpty()) for (Item item : items()) if (item.code.equals(wanted)) return item;
+        return null;
+    }
+
     synchronized void keep(Item item) {
+        Item same = find(item.code);
+        if (same != null && same.id != item.id) throw new IllegalArgumentException(same.name + " already has this barcode");
         ContentValues row = row(item);
-        if (item.id != 0) row.put("id", item.id);
+        // the time, as a deleted item's number must not come back: a cancelled bill would then restock the wrong item
+        row.put("id", item.id != 0 ? item.id : System.currentTimeMillis());
         getWritableDatabase().replaceOrThrow("items", null, row);
     }
 
@@ -84,6 +98,8 @@ final class BillStore extends SQLiteOpenHelper {
         row.put("name", item.name);
         row.put("unit", item.unit);
         row.put("price", item.price);
+        row.put("code", item.code);
+        row.put("stock", item.stock);
         return row;
     }
 
@@ -164,7 +180,11 @@ final class BillStore extends SQLiteOpenHelper {
         try {
             if (next() != 1) throw new IOException("This phone already has saved bills, so the numbers would clash.");
             db.delete("items", null, null);
-            for (Item item : data.items) db.insertOrThrow("items", null, row(item));
+            for (Item item : data.items) {
+                ContentValues row = row(item);
+                row.put("id", item.id); // the bills refer to it
+                db.insertOrThrow("items", null, row);
+            }
             for (Backup.Row r : data.bills) {
                 read(r.body); // a bill that cannot be read back is not taken
                 if (r.number < 1) throw new IOException("The backup file is damaged.");
@@ -194,12 +214,28 @@ final class BillStore extends SQLiteOpenHelper {
         shop.apply();
     }
 
-    /** Keeps a saved bill's payment and cancellation; its items never change. */
+    /** Keeps a saved bill's payment and cancellation; its items never change. Cancelling puts them back in stock. */
     synchronized void mark(Bill bill) {
         ContentValues row = new ContentValues();
         row.put("paid", bill.paid);
         row.put("cancelled", bill.cancelled ? 1 : 0);
-        getWritableDatabase().update("bills", row, "number = " + bill.number, null);
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            // only the first time: a cancelled bill must not be put back twice
+            if (bill.cancelled && db.update("bills", row, "cancelled = 0 AND number = " + bill.number, null) == 1) stock(db, bill, 1);
+            else if (!bill.cancelled) db.update("bills", row, "number = " + bill.number, null);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /** Counts a bill's items out of the stock (-1) or back in (1): those that are counted, and sold in the same unit. */
+    private static void stock(SQLiteDatabase db, Bill bill, int way) {
+        for (Bill.Line l : bill.lines)
+            if (l.item != 0) db.execSQL("UPDATE items SET stock = stock + ? WHERE id = ? AND unit = ? AND stock IS NOT NULL",
+                new Object[] {way * l.quantity, l.item, l.unit});
     }
 
     synchronized void keep(Bill draft) { keep(getWritableDatabase(), draft); }
@@ -240,6 +276,7 @@ final class BillStore extends SQLiteOpenHelper {
             row.put("paid", bill.paid);
             bill.number = (int) db.insertOrThrow("bills", null, row);
             keep(db, bill);
+            stock(db, bill, -1);
             db.setTransactionSuccessful();
         } catch (RuntimeException e) {
             bill.number = 0;
@@ -254,7 +291,7 @@ final class BillStore extends SQLiteOpenHelper {
         try {
             JSONArray lines = new JSONArray();
             for (Bill.Line l : bill.lines)
-                lines.put(new JSONObject().put("name", l.name).put("quantity", l.quantity).put("unit", l.unit).put("rate", l.rate));
+                lines.put(new JSONObject().put("name", l.name).put("quantity", l.quantity).put("unit", l.unit).put("rate", l.rate).put("item", l.item));
             Style s = bill.style;
             JSONObject style = new JSONObject().put("id", s.id).put("heading", s.heading).put("closing", s.closing)
                 .put("logo", s.logo).put("contact", s.contact).put("customer", s.customer).put("qr", s.qr);
@@ -291,7 +328,7 @@ final class BillStore extends SQLiteOpenHelper {
         JSONArray lines = from.getJSONArray("lines");
         for (int i = 0; i < lines.length(); i++) {
             JSONObject l = lines.getJSONObject(i);
-            bill.add(new Bill.Line(l.getString("name"), l.getLong("quantity"), l.getString("unit"), l.getLong("rate")));
+            bill.add(new Bill.Line(l.getString("name"), l.getLong("quantity"), l.getString("unit"), l.getLong("rate"), l.optLong("item")));
         }
         return bill;
     }

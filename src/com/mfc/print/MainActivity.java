@@ -64,7 +64,7 @@ import java.util.zip.GZIPInputStream;
 @SuppressLint("MissingPermission")
 public class MainActivity extends Activity {
     static final int BLUE = 0xFF1557D6, INK = 0xFF111827, GREY = 0xFF5B6472, PAGE = 0xFFF1F3F6, LINE = 0xFFE5E7EB;
-    private static final int PRINTING = 1, CHOOSING = 2; // why permission was asked
+    private static final int PRINTING = 1, CHOOSING = 2, SCANNING = 3; // why permission was asked
     private static final int PRINT = 0, BILL = 1, RECENT = 2, SETTINGS = 3;
     private static final String[] TABS = {"Print", "Bill", "Recent", "Settings"};
     private static final String[] KIND_IDS = {Printer.RECEIPT, Printer.OFFICE, Printer.PINS, Printer.NINE_PINS};
@@ -76,7 +76,8 @@ public class MainActivity extends Activity {
     BillScreen bills;
     ShopScreen shop;
     BillStore store;
-    private ItemScreen items;
+    ItemScreen items;
+    private ScanScreen.Found scanned; // waiting for the camera to be allowed
     private TextView heading, subtitle, status, title;
     private Button printButton, allButton;
     private LinearLayout pages, recentList, settingsList;
@@ -681,9 +682,25 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int why, String[] permissions, int[] results) {
+        if (why == SCANNING && scanned != null) {
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) new ScanScreen(this, scanned);
+            else new AlertDialog.Builder(this).setMessage("To scan, allow the camera for MFC Print in Android's settings. You can also type the barcode's number.")
+                .setPositiveButton("OK", null).show();
+            scanned = null;
+        }
         if (why != CHOOSING) return;
         if (allowed()) choosePrinter();
         else status.setText("Allow Nearby devices for MFC Print in Android's settings, to use a Bluetooth printer.");
+    }
+
+    /** Opens the camera to read one barcode. */
+    void scan(ScanScreen.Found then) {
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            new ScanScreen(this, then);
+            return;
+        }
+        scanned = then;
+        requestPermissions(new String[] {Manifest.permission.CAMERA}, SCANNING);
     }
 
     private void choose(String type, String address, String name) { choose(type, address, name, Printer.RECEIPT); }
