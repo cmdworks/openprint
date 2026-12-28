@@ -28,18 +28,20 @@ final class Printer {
         SharedPreferences prefs = prefs(c);
         String address = prefs.getString("address", null);
         if (address == null) throw new Exception("no printer chosen. Open MFC Print and choose one.");
-        if (type(prefs).equals("ipp")) { // an office inkjet or laser: whole A4 pages, not a roll
-            File pages = File.createTempFile("pages", ".ras", c.getCacheDir());
-            try {
-                a4(slip, pages);
-                Ipp.print(address, "MFC Print", pages, copies);
-            } finally {
-                pages.delete();
-            }
+        String kind = kind(prefs);
+        if (kind.equals(OFFICE)) {
+            office(c, slip, type(prefs), address, copies, prefs.getBoolean("colour", true));
             return false; // taken, but whether paper came out is not known
         }
         final int dark = prefs.getInt("dark", 1);
         final ByteArrayOutputStream pages = new ByteArrayOutputStream();
+        if (!kind.equals(RECEIPT)) {
+            byte[] hits = pins(slip, dark, copies, kind.equals(NINE_PINS));
+            try (Link link = open(c, type(prefs), address)) {
+                link.write(hits); // no questions first: ESC/P has none, and would print them
+            }
+            return false;
+        }
         final Doc.Page add = (bmp, photo) -> {
             Slip.raster(pages, bmp, dark, photo);
             pages.write(0x1B); pages.write('d'); pages.write(4); // feed, to tear off
@@ -53,26 +55,96 @@ final class Printer {
         }
     }
 
-    private static final int DPI = 300, A4_WIDE = 2480, A4_TALL = 3508, EDGE = 90;
-
-    /** Writes the slip as PWG Raster pages: a receipt stays 80 mm wide and runs on, anything else fits one sheet a page. */
-    private static void a4(File slip, File into) throws Exception {
+    /** The slip as an ESC/P job: a receipt keeps its width on the paper, anything else fills the 8 inches. */
+    private static byte[] pins(File slip, int dark, int copies, boolean nine) throws Exception {
         final boolean receipt = Doc.isDots(slip);
-        final int body = A4_TALL - 2 * EDGE;
+        final ByteArrayOutputStream pages = new ByteArrayOutputStream(), job = new ByteArrayOutputStream();
+        Doc.render(slip, receipt ? 576 : 8 * Pins.WIDE, Doc.MAX_PAGES, (drawn, photo) -> {
+            Bitmap bmp = nine ? Bitmap.createScaledBitmap(drawn, drawn.getWidth() * Pins.NINE_WIDE / Pins.WIDE,
+                Math.max(1, drawn.getHeight() * Pins.NINE_TALL / Pins.WIDE), true) : drawn;
+            Pins.page(pages, Slip.dots(bmp, dark, photo), bmp.getWidth(), bmp.getHeight(), nine);
+            if (receipt) Pins.feed(pages, 180); // about an inch, to tear off
+            else pages.write('\f');
+        });
+        if (pages.size() == 0) throw new Job.Problem("There is nothing to print on this slip.");
+        job.write(new byte[] {0x1B, '@', 0x1B, 'U', 1}); // one direction only, so the lines meet
+        for (int i = 0; i < copies; i++) pages.writeTo(job);
+        return job.toByteArray();
+    }
+
+    private static final int PATIENT = 120_000; // a photo page can hold an inkjet up for long
+
+    /** An office inkjet or laser: whole A4 sheets, over IPP where the printer has it. */
+    private static void office(Context c, File slip, String type, String address, int copies, boolean colour) throws Exception {
+        final boolean usb = type.equals("usb");
+        final boolean ipp = usb ? UsbLink.speaksIpp(c, address) : !address.endsWith(":9100");
+        Ipp.Door door = () -> usb ? UsbLink.open(c, address, ipp, PATIENT) : NetLink.open(address, PATIENT);
+        String host = usb ? "localhost" : address;
+        Can can;
+        if (ipp) {
+            can = Ipp.ask(door, host);
+        } else if (usb) {
+            try (UsbLink link = UsbLink.open(c, address)) {
+                can = Can.cable(link.id());
+            }
+        } else {
+            can = new Can("pcl"); // port 9100 cannot be asked
+        }
+        can.colour &= colour && !Doc.isDots(slip);
+        File pages = File.createTempFile("pages", ".ras", c.getCacheDir());
+        try {
+            int count = sheets(slip, pages, can);
+            if (ipp) {
+                Ipp.print(door, host, can, "MFC Print", pages, count, copies);
+            } else {
+                try (Link link = door.open()) {
+                    link.write(can.start(count * copies));
+                    Ipp.send(link, pages, copies);
+                    if (can.format.equals("pcl")) link.write(Pcl.END.getBytes("US-ASCII"));
+                }
+            }
+        } finally {
+            pages.delete();
+        }
+    }
+
+    /**
+     * Writes the slip as A4 sheets: a receipt stays 80 mm wide and runs on, anything else fits one sheet a page.
+     * @return how many sheets.
+     */
+    private static int sheets(File slip, File into, Can can) throws Exception {
+        final boolean receipt = Doc.isDots(slip);
+        final int dpi = can.base(), zoom = can.dpi / dpi, each = can.colour ? 3 : 1;
+        final int a4Wide = 2480 * dpi / 300, a4Tall = 3508 * dpi / 300, edge = dpi * 3 / 10, body = a4Tall - 2 * edge;
+        final int[] count = {0};
         try (OutputStream out = new BufferedOutputStream(new FileOutputStream(into))) {
-            Doc.render(slip, receipt ? 945 : 2300, Doc.MAX_PAGES, (drawn, photo) -> {
+            Doc.render(slip, (receipt ? 945 : 2300) * dpi / 300, Doc.MAX_PAGES, (drawn, photo) -> {
                 Bitmap bmp = receipt || drawn.getHeight() <= body ? drawn
                     : Bitmap.createScaledBitmap(drawn, Math.max(1, drawn.getWidth() * body / drawn.getHeight()), body, true);
-                int wide = bmp.getWidth(), left = (A4_WIDE - wide) / 2;
+                int wide = bmp.getWidth(), left = (a4Wide - wide) / 2;
                 int[] px = new int[wide];
+                byte[] dots = can.format.equals("pcl") ? Slip.dots(bmp, 1, photo) : null;
                 for (int from = 0; from < bmp.getHeight(); from += body) {
                     final int top = from, tall = Math.min(body, bmp.getHeight() - from);
+                    count[0]++;
                     try {
-                        Raster.page(out, A4_WIDE, A4_TALL, DPI, (y, line) -> {
+                        if (dots != null) Pcl.page(out, dots, (wide + 7) / 8, top, tall, left, edge);
+                        else Raster.page(out, can, a4Wide * zoom, a4Tall * zoom, (y, line) -> {
                             java.util.Arrays.fill(line, (byte) 255);
-                            if (y < EDGE || y >= EDGE + tall) return;
-                            bmp.getPixels(px, 0, wide, 0, top + y - EDGE, wide, 1);
-                            for (int x = 0; x < wide; x++) line[left + x] = (byte) Dots.grey(px[x]);
+                            int row = y / zoom - edge;
+                            if (row < 0 || row >= tall) return;
+                            bmp.getPixels(px, 0, wide, 0, top + row, wide, 1);
+                            int at = left * zoom * each;
+                            for (int x = 0; x < wide * zoom; x++) {
+                                int colour = px[x / zoom];
+                                if (each == 1) {
+                                    line[at++] = (byte) Dots.grey(colour);
+                                } else {
+                                    line[at++] = (byte) (colour >> 16);
+                                    line[at++] = (byte) (colour >> 8);
+                                    line[at++] = (byte) colour;
+                                }
+                            }
                         });
                     } catch (IOException e) {
                         throw new UncheckedIOException(e); // the phone is full
@@ -80,8 +152,14 @@ final class Printer {
                 }
             });
         }
-        if (into.length() == 0) throw new Job.Problem("There is nothing to print on this slip.");
+        if (count[0] == 0) throw new Job.Problem("There is nothing to print on this slip.");
+        return count[0];
     }
+
+    static final String RECEIPT = "receipt", OFFICE = "office", PINS = "dots24", NINE_PINS = "dots9";
+
+    /** What sort of printer it is. Office printers chosen in version 1.0 saved only their type. */
+    static String kind(SharedPreferences prefs) { return prefs.getString("kind", type(prefs).equals("ipp") ? OFFICE : RECEIPT); }
 
     /** "ipp", "bt", "le", "net" or "usb". Printers chosen before version 0.6 saved only whether they were LE. */
     static String type(SharedPreferences prefs) { return prefs.getString("type", prefs.getBoolean("le", false) ? "le" : "bt"); }

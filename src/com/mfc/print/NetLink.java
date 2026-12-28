@@ -10,7 +10,9 @@ import java.net.SocketTimeoutException;
 final class NetLink implements Link {
     private final Socket socket = new Socket();
 
-    private NetLink() { }
+    private final long limitMs;
+
+    private NetLink(long limitMs) { this.limitMs = limitMs; }
 
     /** @return "ip:port", or an IllegalArgumentException whose message can be shown. */
     static String address(String host, String port) {
@@ -24,9 +26,12 @@ final class NetLink implements Link {
         return host + ":" + port;
     }
 
-    static Link open(String address) throws IOException {
+    static Link open(String address) throws IOException { return open(address, 30_000); }
+
+    /** @param limitMs how long the printer may stop taking data before it counts as stuck. */
+    static Link open(String address, long limitMs) throws IOException {
         int colon = address.lastIndexOf(':');
-        NetLink link = new NetLink();
+        NetLink link = new NetLink(limitMs);
         try {
             link.socket.connect(new InetSocketAddress(address.substring(0, colon), Integer.parseInt(address.substring(colon + 1))), 5000);
         } catch (IOException e) {
@@ -37,7 +42,7 @@ final class NetLink implements Link {
     }
 
     @Override public void write(byte[] data) throws IOException {
-        Link.send(socket.getOutputStream(), socket, data, 0, 30_000);
+        Link.send(socket.getOutputStream(), socket, data, 0, limitMs);
     }
 
     @Override public int read(int timeoutMs) throws IOException {

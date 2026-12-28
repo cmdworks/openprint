@@ -17,6 +17,8 @@ import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
 import android.os.Build;
@@ -65,6 +67,8 @@ public class MainActivity extends Activity {
     private static final int PRINTING = 1, CHOOSING = 2; // why permission was asked
     private static final int PRINT = 0, BILL = 1, RECENT = 2, SETTINGS = 3;
     private static final String[] TABS = {"Print", "Bill", "Recent", "Settings"};
+    private static final String[] KIND_IDS = {Printer.RECEIPT, Printer.OFFICE, Printer.PINS, Printer.NINE_PINS};
+    private static final String[] KINDS = {"Receipt printer", "Inkjet or laser", "Dot matrix, 24 pins", "Dot matrix, 9 pins"};
     private static final int[] ICONS = {R.drawable.ic_print, R.drawable.ic_bill, R.drawable.ic_recent, R.drawable.ic_settings};
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -291,6 +295,8 @@ public class MainActivity extends Activity {
         show(PRINT);
     }
 
+    private String kind() { return Printer.kind(prefs); }
+
     private int width() { return prefs.getInt("width", 576); }
     private int dark() { return prefs.getInt("dark", 1); }
     private int copies() { return prefs.getInt("copies", 1); }
@@ -321,7 +327,7 @@ public class MainActivity extends Activity {
     void refresh() {
         String name = prefs.getString("name", null);
         heading.setText(BillStore.shop(this).getString("name", "MFC Print"));
-        subtitle.setText(name == null ? "Choose a printer \u203a" : name + "  \u00b7  " + (Printer.type(prefs).equals("ipp") ? "A4" : width() == 384 ? "58 mm" : "80 mm") + " \u203a");
+        subtitle.setText(name == null ? "Choose a printer \u203a" : name + "  \u00b7  " + (!kind().equals(Printer.RECEIPT) ? KINDS[Arrays.asList(KIND_IDS).indexOf(kind())] : width() == 384 ? "58 mm" : "80 mm") + " \u203a");
         if (tab == PRINT) preview();
         else if (tab == BILL) bills.refresh();
         else if (tab == RECENT) recent();
@@ -383,9 +389,16 @@ public class MainActivity extends Activity {
         showAll();
         pages.removeAllViews();
         final int shown = (int) ((getResources().getDisplayMetrics().widthPixels - dp(32)) * zoom);
+        final ColorMatrix grey = new ColorMatrix();
+        grey.setSaturation(0);
         final Doc.Page add = (bmp, photo) -> {
             ImageView image = new ImageView(this);
-            image.setImageBitmap(Slip.shown(bmp, dark(), photo));
+            if (kind().equals(Printer.OFFICE)) {
+                image.setImageBitmap(bmp);
+                if (!prefs.getBoolean("colour", true)) image.setColorFilter(new ColorMatrixColorFilter(grey));
+            } else {
+                image.setImageBitmap(Slip.shown(bmp, dark(), photo));
+            }
             image.setScaleType(ImageView.ScaleType.FIT_XY);
             image.setBackgroundColor(Color.WHITE);
             image.setPadding(dp(10), dp(12), dp(10), dp(12));
@@ -406,7 +419,7 @@ public class MainActivity extends Activity {
         }
         try {
             boolean large = Doc.render(current, width(), 10, add);
-            title.setText(large ? "Large page: text will be small" : "Slip from " + when(current));
+            title.setText(large && kind().equals(Printer.RECEIPT) ? "Large page: text will be small" : "Slip from " + when(current));
         } catch (Exception | OutOfMemoryError e) {
             title.setText("Could not show the slip: " + e.getMessage());
         }
@@ -460,10 +473,15 @@ public class MainActivity extends Activity {
         item(printer, "Printer", prefs.getString("name", "Choose") + " \u203a", v -> choosePrinter());
         divider(printer);
         item(printer, "Print a test", "Print \u203a", v -> printTest());
-        divider(printer);
-        flag(printer, "Cut paper (printers with a cutter)", "cut");
-        divider(printer);
-        flag(printer, "Open cash drawer when printing", "drawer");
+        if (kind().equals(Printer.OFFICE)) {
+            divider(printer);
+            flag(printer, "Print in colour (if the printer has it)", "colour", true);
+        } else if (kind().equals(Printer.RECEIPT)) {
+            divider(printer);
+            flag(printer, "Cut paper (printers with a cutter)", "cut", false);
+            divider(printer);
+            flag(printer, "Open cash drawer when printing", "drawer", false);
+        }
 
         LinearLayout paper = section("Slip");
         choice(paper, "Paper width", new String[] {"58 mm", "80 mm"}, width() == 384 ? 0 : 1, i -> set(e -> e.putInt("width", i == 0 ? 384 : 576)));
@@ -487,7 +505,7 @@ public class MainActivity extends Activity {
         item(system, "Show MFC Print in the printer list", "Turn on \u203a", v -> startActivity(new Intent(Settings.ACTION_PRINT_SETTINGS)));
 
         LinearLayout web = section("From the web app");
-        flag(web, "Print as soon as a slip arrives", "auto");
+        flag(web, "Print as soon as a slip arrives", "auto", false);
 
         TextView version = text(settingsList, "Version " + version(), 12, GREY);
         version.setGravity(Gravity.CENTER);
@@ -529,13 +547,13 @@ public class MainActivity extends Activity {
     }
 
     /** A printer setting that is on or off. */
-    private void flag(LinearLayout into, String label, String key) {
+    private void flag(LinearLayout into, String label, String key, boolean usual) {
         Switch s = new Switch(this);
         s.setText(label);
         s.setTextSize(16);
         s.setTextColor(INK);
         s.setPadding(0, dp(14), 0, dp(14));
-        s.setChecked(prefs.getBoolean(key, false));
+        s.setChecked(prefs.getBoolean(key, usual));
         s.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean(key, on).apply());
         into.addView(s, new LinearLayout.LayoutParams(-1, -2));
     }
@@ -668,8 +686,10 @@ public class MainActivity extends Activity {
         else status.setText("Allow Nearby devices for MFC Print in Android's settings, to use a Bluetooth printer.");
     }
 
-    private void choose(String type, String address, String name) {
-        prefs.edit().putString("type", type).putBoolean("le", type.equals("le"))
+    private void choose(String type, String address, String name) { choose(type, address, name, Printer.RECEIPT); }
+
+    private void choose(String type, String address, String name, String kind) {
+        prefs.edit().putString("type", type).putString("kind", kind).putBoolean("le", type.equals("le"))
             .putString("address", address).putString("name", name).apply();
         status.setText("");
         refresh();
@@ -687,15 +707,13 @@ public class MainActivity extends Activity {
         for (UsbDevice d : UsbLink.printers(this)) {
             String name = d.getProductName() == null ? "USB printer" : d.getProductName();
             list.add(name + "  (USB, Beta)");
-            picks.add(() -> {
-                choose("usb", UsbLink.address(d), name);
+            picks.add(() -> askKind(name, kind -> {
+                choose("usb", UsbLink.address(d), name, kind);
                 allowUsb(d);
-            });
+            }));
         }
-        list.add("Add Wi-Fi receipt printer\u2026  (Beta)");
-        picks.add(() -> addWifi(false));
-        list.add("Add Wi-Fi inkjet or laser printer\u2026  (Beta)");
-        picks.add(() -> addWifi(true));
+        list.add("Add Wi-Fi printer\u2026  (Beta)");
+        picks.add(() -> askKind("Wi-Fi printer", this::addWifi));
         if (a != null && !allowed()) {
             list.add("Find Bluetooth printers\u2026");
             picks.add(() -> askPermissions(CHOOSING));
@@ -731,18 +749,29 @@ public class MainActivity extends Activity {
             .show();
     }
 
-    private void addWifi(boolean office) {
+    private interface Kind { void picked(String kind); }
+
+    /** Neither a cable nor a network address says what sort of printer is there. */
+    private void askKind(String title, Kind then) {
+        String[] labels = KINDS.clone();
+        labels[2] += " (such as Epson LQ)";
+        labels[3] += " (such as Epson LX, TVS MSP)";
+        new AlertDialog.Builder(this).setTitle(title).setItems(labels, (d, i) -> then.picked(KIND_IDS[i])).show();
+    }
+
+    private void addWifi(String kind) {
+        final boolean office = kind.equals(Printer.OFFICE);
         LinearLayout form = column();
         form.setPadding(dp(24), dp(8), dp(24), 0);
         final EditText host = new EditText(this), port = new EditText(this);
         host.setHint("IP address, such as 192.168.1.50");
-        port.setHint(office ? "Port (usually 631)" : "Port (usually 9100)");
+        port.setHint(office ? "Port (usually 631; 9100 for an older laser)" : "Port (usually 9100)");
         host.setInputType(InputType.TYPE_CLASS_PHONE); // digits and dots
         port.setInputType(InputType.TYPE_CLASS_NUMBER);
         form.addView(host);
         form.addView(port);
         final AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle(office ? "Wi-Fi inkjet or laser printer" : "Wi-Fi receipt printer")
+            .setTitle(KINDS[Arrays.asList(KIND_IDS).indexOf(kind)])
             .setMessage("The printer's own test page usually shows its IP address.")
             .setView(form)
             .setPositiveButton("Save", null)
@@ -752,7 +781,7 @@ public class MainActivity extends Activity {
             try {
                 String typed = port.getText().toString().trim();
                 String address = NetLink.address(host.getText().toString(), office && typed.isEmpty() ? "631" : typed);
-                choose(office ? "ipp" : "net", address, (office ? "Office " : "Wi-Fi ") + address);
+                choose(office ? "ipp" : "net", address, "Wi-Fi " + address, kind);
                 dialog.dismiss();
             } catch (IllegalArgumentException e) {
                 host.setError(e.getMessage());

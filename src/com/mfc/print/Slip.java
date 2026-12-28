@@ -44,7 +44,7 @@ final class Slip {
     }
 
     /** The page as printer dots, read a band at a time to save memory. */
-    private static byte[] dots(Bitmap bmp, int dark, boolean photo) {
+    static byte[] dots(Bitmap bmp, int dark, boolean photo) {
         int width = bmp.getWidth(), height = bmp.getHeight(), stride = (width + 7) / 8;
         int band = photo ? height : Math.min(128, height); // a photo's dots depend on the rows above
         byte[] all = new byte[stride * height];

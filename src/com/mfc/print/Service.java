@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Puts MFC Print in Android's own printer list, so any app's Print button can use the thermal printer. */
+/** Puts MFC Print in Android's own printer list, so any app's Print button can use the chosen printer. */
 public class Service extends PrintService {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService queue = Executors.newSingleThreadExecutor();
@@ -38,11 +38,16 @@ public class Service extends PrintService {
         boolean narrow = Printer.prefs(this).getInt("width", 576) == 384;
         String name = Printer.prefs(this).getString("name", null);
         // The margin matches what Doc cuts from a slip's sides.
+        String kind = Printer.kind(Printer.prefs(this));
+        boolean sheets = !kind.equals(Printer.RECEIPT);
+        int ink = kind.equals(Printer.OFFICE) && Printer.prefs(this).getBoolean("colour", true)
+            ? PrintAttributes.COLOR_MODE_COLOR : PrintAttributes.COLOR_MODE_MONOCHROME;
         PrinterCapabilitiesInfo can = new PrinterCapabilitiesInfo.Builder(id)
-            .addMediaSize(new PrintAttributes.MediaSize("roll80", "Roll 80 mm", 3150, 11690), !narrow)
-            .addMediaSize(new PrintAttributes.MediaSize("roll58", "Roll 58 mm", 2280, 11690), narrow)
+            .addMediaSize(new PrintAttributes.MediaSize("roll80", "Roll 80 mm", 3150, 11690), !sheets && !narrow)
+            .addMediaSize(new PrintAttributes.MediaSize("roll58", "Roll 58 mm", 2280, 11690), !sheets && narrow)
+            .addMediaSize(PrintAttributes.MediaSize.ISO_A4, sheets)
             .addResolution(new PrintAttributes.Resolution("600", "600 dpi", 600, 600), true)
-            .setColorModes(PrintAttributes.COLOR_MODE_MONOCHROME, PrintAttributes.COLOR_MODE_MONOCHROME)
+            .setColorModes(ink, ink)
             .setMinMargins(new PrintAttributes.Margins(100, 0, 100, 0))
             .build();
         return new PrinterInfo.Builder(id, "MFC Print" + (name == null ? "" : " \u00b7 " + name), PrinterInfo.STATUS_IDLE)
