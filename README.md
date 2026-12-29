@@ -25,7 +25,7 @@ or print PDFs and photos from any other app.
 
 ## Printers
 
-| Type | Bluetooth | Wi-Fi | USB | Works with |
+| Type | Bluetooth | Wi‑Fi | USB | Works with |
 |:--|:-:|:-:|:-:|:--|
 | **Receipt**, 58 and 80 mm | Yes | Beta | Beta | ESC/POS printers, ordinary Bluetooth and Bluetooth LE |
 | **Inkjet and laser**, A4 | – | Beta | Beta | Most AirPrint and Mopria printers, in colour or grey, and PCL 5 lasers in black |
@@ -103,9 +103,15 @@ ANDROID_HOME=<sdk> KEYSTORE=<file> ./build.sh     # writes out/openprint.apk
 <summary><b>Signing and releases</b></summary>
 <br>
 
-Raise `--version-code` in `build.sh` for each release, and always sign with the same keystore
-(alias `mfc`, password `android`), or phones must uninstall before they can update. Keep the
-keystore out of git.
+GitHub tests and builds every push. To publish a release, raise `--version-code` and `--version-name`
+in `build.sh`, push, then push a tag with the same version:
+
+```sh
+git tag v1.2 && git push origin v1.2
+```
+
+Releases are signed with the keystore in the repository secret `KEYSTORE_BASE64` (alias `mfc`, password
+`android`). Always use the same keystore, or phones must uninstall before they can update. Keep it out of git.
 
 </details>
 
