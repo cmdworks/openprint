@@ -24,6 +24,11 @@ Android app for thermal printers, 58 mm and 80 mm, and for inkjet, laser and dot
   base64 of gzip of `MFC1`, then for each page its width and height (16-bit, big-endian) and the
   rows at one bit a dot.
 
+## Licence
+
+Copyright (C) 2026 theasmat. [GPL v3](LICENSE) or later: you may use, change and sell this app, but if you
+share a changed version you must share its source code under the same licence. It comes with no warranty.
+
 ## Copied code
 
 `src/io/nayuki/qrcodegen/` is from [QR-Code-generator](https://github.com/nayuki/QR-Code-generator)
