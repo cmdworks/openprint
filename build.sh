@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds mfc-print.apk without Gradle. Needs ANDROID_HOME (platforms;android-34, build-tools;35.0.0) and a JDK.
+# Builds openprint.apk without Gradle. Needs ANDROID_HOME (platforms;android-34, build-tools;35.0.0) and a JDK.
 # KEYSTORE (password "android", alias "mfc") must stay the same or phones cannot update the app.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,5 +15,5 @@ javac -encoding utf-8 -source 8 -target 8 -nowarn -classpath "$jar" -d "$out/cla
 "$bt/d8" --min-api 24 --lib "$jar" --output "$out" $(find "$out/classes" -name '*.class')
 (cd "$out" && zip -q -j base.apk classes.dex)
 "$bt/zipalign" -f 4 "$out/base.apk" "$out/aligned.apk"
-"$bt/apksigner" sign --ks "$KEYSTORE" --ks-key-alias mfc --ks-pass pass:android --out "$out/mfc-print.apk" "$out/aligned.apk"
-echo "$out/mfc-print.apk"
+"$bt/apksigner" sign --ks "$KEYSTORE" --ks-key-alias mfc --ks-pass pass:android --out "$out/openprint.apk" "$out/aligned.apk"
+echo "$out/openprint.apk"

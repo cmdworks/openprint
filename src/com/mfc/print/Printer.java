@@ -27,7 +27,7 @@ final class Printer {
     static synchronized boolean print(Context c, File slip, int width, int copies) throws Exception {
         SharedPreferences prefs = prefs(c);
         String address = prefs.getString("address", null);
-        if (address == null) throw new Exception("no printer chosen. Open MFC Print and choose one.");
+        if (address == null) throw new Exception("no printer chosen. Start OpenPrint and choose one.");
         String kind = kind(prefs);
         if (kind.equals(OFFICE)) {
             office(c, slip, type(prefs), address, copies, prefs.getBoolean("colour", true));
@@ -95,7 +95,7 @@ final class Printer {
         try {
             int count = sheets(slip, pages, can);
             if (ipp) {
-                Ipp.print(door, host, can, "MFC Print", pages, count, copies);
+                Ipp.print(door, host, can, "OpenPrint", pages, count, copies);
             } else {
                 try (Link link = door.open()) {
                     link.write(can.start(count * copies));

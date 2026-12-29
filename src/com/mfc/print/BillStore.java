@@ -114,7 +114,7 @@ final class BillStore extends SQLiteOpenHelper {
                 return saved != null ? saved : draft;
             }
         } catch (JSONException e) {
-            android.util.Log.e("MFC Print", "the unfinished bill could not be read", e);
+            android.util.Log.e("OpenPrint", "the unfinished bill could not be read", e);
         }
         return new Bill();
     }
@@ -139,7 +139,7 @@ final class BillStore extends SQLiteOpenHelper {
                     bill.cancelled = c.getInt(3) != 0;
                     all.add(bill);
                 } catch (JSONException | IllegalArgumentException e) {
-                    android.util.Log.e("MFC Print", "bill " + c.getInt(0) + " could not be read", e);
+                    android.util.Log.e("OpenPrint", "bill " + c.getInt(0) + " could not be read", e);
                 }
             }
         }

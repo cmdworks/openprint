@@ -68,7 +68,7 @@ final class UsbLink implements Link {
     static UsbLink open(Context c, String address, boolean ipp, int limitMs) throws IOException {
         UsbManager usb = (UsbManager) c.getSystemService(Context.USB_SERVICE);
         UsbDevice d = device(c, address);
-        if (!usb.hasPermission(d)) throw new Job.Problem("Open MFC Print and allow the USB printer.");
+        if (!usb.hasPermission(d)) throw new Job.Problem("Start OpenPrint and allow the USB printer.");
         UsbDeviceConnection connection = usb.openDevice(d);
         if (connection == null) throw new IOException("the USB printer did not open");
         UsbLink link = new UsbLink(connection, face(d, ipp), limitMs);

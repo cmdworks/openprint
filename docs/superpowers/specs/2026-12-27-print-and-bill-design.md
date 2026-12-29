@@ -66,7 +66,7 @@ At most 20 files, which is what Recent keeps; say so if more are shared. **(call
 - Wi-Fi: "Add Wi-Fi printer" asks for an IP address and port (default 9100). No network search.
   **(call)**
 - USB: attached printers appear in the chooser. Android asks for access once. From the print list,
-  missing access gives "Open MFC Print and allow the USB printer."
+  missing access gives "Start OpenPrint and allow the USB printer."
 - Save a connection type (`bt`, `le`, `net`, `usb`). With none saved, use the old `le` setting.
 - Bluetooth permission and Bluetooth being on are required only for Bluetooth printers.
 - One saved printer at a time, as today.

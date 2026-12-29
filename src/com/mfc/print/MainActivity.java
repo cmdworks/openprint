@@ -327,7 +327,7 @@ public class MainActivity extends Activity {
 
     void refresh() {
         String name = prefs.getString("name", null);
-        heading.setText(BillStore.shop(this).getString("name", "MFC Print"));
+        heading.setText(BillStore.shop(this).getString("name", "OpenPrint"));
         subtitle.setText(name == null ? "Choose a printer \u203a" : name + "  \u00b7  " + (!kind().equals(Printer.RECEIPT) ? KINDS[Arrays.asList(KIND_IDS).indexOf(kind())] : width() == 384 ? "58 mm" : "80 mm") + " \u203a");
         if (tab == PRINT) preview();
         else if (tab == BILL) bills.refresh();
@@ -410,7 +410,7 @@ public class MainActivity extends Activity {
         printButton.setVisibility(current == null ? View.GONE : View.VISIBLE);
         if (current == null) {
             title.setText("");
-            TextView empty = text(pages, "Share a PDF or picture to MFC Print, and it appears here.", 15, GREY);
+            TextView empty = text(pages, "Share a PDF or picture to OpenPrint, and it appears here.", 15, GREY);
             empty.setPadding(dp(8), dp(48), dp(8), dp(16));
             pages.addView(button("New bill", BLUE, Color.WHITE, v -> {
                 bills.fresh();
@@ -503,7 +503,7 @@ public class MainActivity extends Activity {
         item(own, "Shop details", BillStore.shop(this).getString("name", "Add") + " \u203a", v -> shop.edit(this::settings));
 
         LinearLayout system = section("Print from any app");
-        item(system, "Show MFC Print in the printer list", "Turn on \u203a", v -> startActivity(new Intent(Settings.ACTION_PRINT_SETTINGS)));
+        item(system, "Show OpenPrint in the printer list", "Turn on \u203a", v -> startActivity(new Intent(Settings.ACTION_PRINT_SETTINGS)));
 
         LinearLayout web = section("From the web app");
         flag(web, "Print as soon as a slip arrives", "auto", false);
@@ -684,13 +684,13 @@ public class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int why, String[] permissions, int[] results) {
         if (why == SCANNING && scanned != null) {
             if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) new ScanScreen(this, scanned);
-            else new AlertDialog.Builder(this).setMessage("To scan, allow the camera for MFC Print in Android's settings. You can also type the barcode's number.")
+            else new AlertDialog.Builder(this).setMessage("To scan, allow the camera for OpenPrint in Android's settings. You can also type the barcode's number.")
                 .setPositiveButton("OK", null).show();
             scanned = null;
         }
         if (why != CHOOSING) return;
         if (allowed()) choosePrinter();
-        else status.setText("Allow Nearby devices for MFC Print in Android's settings, to use a Bluetooth printer.");
+        else status.setText("Allow Nearby devices for OpenPrint in Android's settings, to use a Bluetooth printer.");
     }
 
     /** Opens the camera to read one barcode. */

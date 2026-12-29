@@ -42,7 +42,7 @@ final class Can {
             pcl |= one.matches("PCL|PCL5.*|PCL6"); // not PCL3GUI or PCLM, the inkjets' own kinds
         }
         if (pcl) return new Can("pcl");
-        throw new Job.Problem("MFC Print cannot drive this printer by cable" + (takes.isEmpty() ? "" : " (it takes " + takes + ")") + ". If it has Wi-Fi, add it that way.");
+        throw new Job.Problem("OpenPrint cannot drive this printer by cable" + (takes.isEmpty() ? "" : " (it takes " + takes + ")") + ". If it has Wi-Fi, add it that way.");
     }
 
     /** @param has every resolution as "-300-600-". */

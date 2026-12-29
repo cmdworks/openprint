@@ -204,7 +204,7 @@ final class ShopScreen {
 
     void saveBackup() {
         pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
-            .putExtra(Intent.EXTRA_TITLE, "mfc-print-" + new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()) + ".mfcbackup"), SAVE);
+            .putExtra(Intent.EXTRA_TITLE, "openprint-" + new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()) + ".openprint"), SAVE);
     }
 
     void restoreBackup() {

@@ -55,7 +55,7 @@ final class Ipp {
             return can;
         }
         if (formats.contains("image/urf")) return Can.urf(String.join(",", words(says, URF)));
-        throw new Job.Problem("This printer does not take the page formats MFC Print sends (PWG or Apple Raster).");
+        throw new Job.Problem("This printer does not take the page formats OpenPrint sends (PWG or Apple Raster).");
     }
 
     /** @param count how many pages are in the file. Returning means the printer took the job, not that paper came out. */
@@ -83,7 +83,7 @@ final class Ipp {
         put(out, 0x47, "attributes-charset", "utf-8");
         put(out, 0x48, "attributes-natural-language", "en");
         put(out, 0x45, "printer-uri", "ipp://" + host + path);
-        put(out, 0x42, "requesting-user-name", "MFC Print");
+        put(out, 0x42, "requesting-user-name", "OpenPrint");
         if (what == PRINT_JOB) {
             put(out, 0x42, "job-name", name);
             put(out, 0x49, "document-format", mime);
@@ -135,7 +135,7 @@ final class Ipp {
         long length = head.length + start.length + (pages == null ? 0 : copies * pages.length());
         try (Link link = door.open()) {
             ByteArrayOutputStream first = new ByteArrayOutputStream();
-            first.write(("POST " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: MFC Print\r\nContent-Type: application/ipp\r\nContent-Length: "
+            first.write(("POST " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: OpenPrint\r\nContent-Type: application/ipp\r\nContent-Length: "
                 + length + "\r\n\r\n").getBytes("US-ASCII"));
             first.write(head);
             first.write(start);

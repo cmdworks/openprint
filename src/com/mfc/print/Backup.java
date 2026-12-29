@@ -92,15 +92,15 @@ final class Backup {
             if (all.size() > LARGEST) throw new IOException("This file is too large to be a backup.");
         }
         byte[] file = all.toByteArray();
-        if (file.length < 12) throw new IOException("This is not an MFC Print backup.");
+        if (file.length < 12) throw new IOException("This is not an OpenPrint backup.");
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(file));
-        if (in.readInt() != MAGIC) throw new IOException("This is not an MFC Print backup.");
+        if (in.readInt() != MAGIC) throw new IOException("This is not an OpenPrint backup.");
         CRC32 crc = new CRC32();
         crc.update(file, 0, file.length - 4);
         if ((int) crc.getValue() != new DataInputStream(new ByteArrayInputStream(file, file.length - 4, 4)).readInt())
             throw new IOException("The backup file is damaged.");
         int version = in.readInt(); // 2 added barcodes and stock
-        if (version != 1 && version != 2) throw new IOException("This backup is from a newer version of MFC Print.");
+        if (version != 1 && version != 2) throw new IOException("This backup is from a newer version of OpenPrint.");
         Data data = new Data();
         for (int i = count(in); i > 0; i--) data.shop.put(get(in), get(in));
         try {

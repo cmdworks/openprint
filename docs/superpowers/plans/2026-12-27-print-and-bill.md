@@ -140,7 +140,7 @@ check(Dots.sample(400, 300, 576) == 1, "small");
 - [ ] **Step 2:** Implement `NetLink` with a 5 second connect limit. Add the `INTERNET` permission.
 - [ ] **Step 3:** Implement `UsbLink`: claim the class 7 interface, write to its bulk-out endpoint in 4,096-byte pieces, read from bulk-in if present. Declare `android.hardware.usb.host` with `required="false"`.
 - [ ] **Step 4:** Chooser: add attached USB printers and "Add Wi-Fi printer…", both marked "(Beta)". It must open with Bluetooth off, listing Bluetooth printers only when it is on and allowed. Ask for USB access when one is chosen; register the reply receiver as not exported.
-- [ ] **Step 5:** `Printer.print` picks the link by `type`; with none saved, use `le`. Check Bluetooth only for `bt` and `le`. Without USB access, throw "Open MFC Print and allow the USB printer."
+- [ ] **Step 5:** `Printer.print` picks the link by `type`; with none saved, use `le`. Check Bluetooth only for `bt` and `le`. Without USB access, throw "Start OpenPrint and allow the USB printer."
 - [ ] **Step 6:** Set version code 6, name 0.6. Read the name shown in Settings from `PackageManager` instead of the fixed text. Update the README.
 - [ ] **Step 7:** Run `./test.sh` and `./build.sh`. Commit `feat(print): Wi-Fi and USB printers`.
 - [ ] **Step 8:** Stop for the user to try 0.6 on their printer: normal slip, paper out, cover open, photo, 3 files, printing from another app.

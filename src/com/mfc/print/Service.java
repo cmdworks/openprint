@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Puts MFC Print in Android's own printer list, so any app's Print button can use the chosen printer. */
+/** Puts OpenPrint in Android's own printer list, so any app's Print button can use the chosen printer. */
 public class Service extends PrintService {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService queue = Executors.newSingleThreadExecutor();
@@ -50,7 +50,7 @@ public class Service extends PrintService {
             .setColorModes(ink, ink)
             .setMinMargins(new PrintAttributes.Margins(100, 0, 100, 0))
             .build();
-        return new PrinterInfo.Builder(id, "MFC Print" + (name == null ? "" : " \u00b7 " + name), PrinterInfo.STATUS_IDLE)
+        return new PrinterInfo.Builder(id, "OpenPrint" + (name == null ? "" : " \u00b7 " + name), PrinterInfo.STATUS_IDLE)
             .setCapabilities(can)
             .build();
     }
