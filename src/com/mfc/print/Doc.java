@@ -126,7 +126,7 @@ final class Doc {
     }
 
     /** Opens a picture no larger than needed and turns it the way the camera was held. */
-    private static Bitmap picture(File f, int width) throws IOException {
+    static Bitmap picture(File f, int width) throws IOException {
         BitmapFactory.Options how = new BitmapFactory.Options();
         how.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(f.getPath(), how);

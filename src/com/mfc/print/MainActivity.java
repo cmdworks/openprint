@@ -65,11 +65,11 @@ import java.util.zip.GZIPInputStream;
 public class MainActivity extends Activity {
     static final int BLUE = 0xFF1557D6, INK = 0xFF111827, GREY = 0xFF5B6472, PAGE = 0xFFF1F3F6, LINE = 0xFFE5E7EB;
     private static final int PRINTING = 1, CHOOSING = 2, SCANNING = 3; // why permission was asked
-    private static final int PRINT = 0, BILL = 1, RECENT = 2, SETTINGS = 3;
-    private static final String[] TABS = {"Print", "Bill", "Recent", "Settings"};
+    private static final int PRINT = 0, BILL = 1, CREATE = 2, RECENT = 3, SETTINGS = 4;
+    private static final String[] TABS = {"Print", "Bill", "Create", "Recent", "Settings"};
     private static final String[] KIND_IDS = {Printer.RECEIPT, Printer.OFFICE, Printer.PINS, Printer.NINE_PINS};
     private static final String[] KINDS = {"Receipt printer", "Inkjet or laser", "Dot matrix, 24 pins", "Dot matrix, 9 pins"};
-    private static final int[] ICONS = {R.drawable.ic_print, R.drawable.ic_bill, R.drawable.ic_recent, R.drawable.ic_settings};
+    private static final int[] ICONS = {R.drawable.ic_print, R.drawable.ic_bill, R.drawable.ic_create, R.drawable.ic_recent, R.drawable.ic_settings};
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -77,12 +77,14 @@ public class MainActivity extends Activity {
     ShopScreen shop;
     BillStore store;
     ItemScreen items;
+    MakeScreen make;
+    DesignScreen design;
     private ScanScreen.Found scanned; // waiting for the camera to be allowed
     private TextView heading, subtitle, status, title;
     private Button printButton, allButton;
     private LinearLayout pages, recentList, settingsList;
-    private final View[] screens = new View[4];
-    private final LinearLayout[] tabs = new LinearLayout[4];
+    private final View[] screens = new View[5];
+    private final LinearLayout[] tabs = new LinearLayout[5];
     private int tab = PRINT;
     private File current; // the slip on the Print tab; null shows the test slip
     private File newest; // the latest slip seen, to notice one that came through the print list
@@ -98,6 +100,8 @@ public class MainActivity extends Activity {
         shop = new ShopScreen(this);
         store = new BillStore(this);
         items = new ItemScreen(this);
+        make = new MakeScreen(this);
+        design = new DesignScreen(this);
         bills = new BillScreen(this, shop);
         getWindow().setStatusBarColor(Color.WHITE);
         int dark = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
@@ -128,6 +132,7 @@ public class MainActivity extends Activity {
         FrameLayout body = new FrameLayout(this);
         screens[PRINT] = printScreen();
         screens[BILL] = bills.view();
+        screens[CREATE] = make.view();
         recentList = column();
         screens[RECENT] = scrolling(recentList);
         settingsList = column();
@@ -183,7 +188,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
-        if (!shop.result(request, result, data)) super.onActivityResult(request, result, data);
+        if (!shop.result(request, result, data) && !make.result(request, result, data)) super.onActivityResult(request, result, data);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -338,7 +343,7 @@ public class MainActivity extends Activity {
         if (tab == PRINT) preview();
         else if (tab == BILL) bills.refresh();
         else if (tab == RECENT) recent();
-        else settings();
+        else if (tab == SETTINGS) settings();
     }
 
     // ---- Print tab ----
@@ -351,15 +356,6 @@ public class MainActivity extends Activity {
         title = new TextView(this);
         title.setTextColor(GREY);
         bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView make = new TextView(this);
-        make.setText("Make");
-        make.setTextSize(16);
-        make.setTextColor(BLUE);
-        make.setGravity(Gravity.CENTER);
-        make.setContentDescription("Make a note, QR code or barcode");
-        make.setOnClickListener(v -> new MakeScreen(this).choose());
-        press(make);
-        bar.addView(make, new LinearLayout.LayoutParams(dp(64), dp(48)));
         zoomButton(bar, "\u2212", -0.25f);
         zoomButton(bar, "+", 0.25f);
         screen.addView(bar);
@@ -427,10 +423,13 @@ public class MainActivity extends Activity {
             title.setText("");
             TextView empty = text(pages, "Share a PDF or picture to OpenPrint, and it appears here.", 15, GREY);
             empty.setPadding(dp(8), dp(48), dp(8), dp(16));
+            // the sideways scroller gives no width to wrap within
+            int across = getResources().getDisplayMetrics().widthPixels - dp(32);
+            empty.setLayoutParams(new LinearLayout.LayoutParams(across, -2));
             pages.addView(button("New bill", BLUE, Color.WHITE, v -> {
                 bills.fresh();
                 show(BILL);
-            }), new LinearLayout.LayoutParams(-1, dp(54)));
+            }), new LinearLayout.LayoutParams(across, dp(54)));
             return;
         }
         try {
