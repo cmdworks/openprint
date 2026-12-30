@@ -30,6 +30,7 @@ public class Tests {
         sale();
         barcode();
         make();
+        designs();
         System.out.println("OK");
     }
 
@@ -566,6 +567,28 @@ public class Tests {
         refused(() -> Make.code128("caf\u00e9"), "not ASCII");
         check(Make.wifi("a;b", "p:\\q").equals("WIFI:T:WPA;S:a\\;b;P:p\\:\\\\q;;"), "escaped Wi-Fi");
         check(Make.wifi("open", "").equals("WIFI:T:nopass;S:open;;"), "open Wi-Fi");
+    }
+
+    private static void designs() throws IOException {
+        java.io.File temp = java.nio.file.Files.createTempDirectory("design").toFile();
+        java.io.File photo = new java.io.File(temp, "photo"), folder = new java.io.File(temp, "one"), cache = new java.io.File(temp, "cache");
+        cache.mkdir();
+        java.nio.file.Files.write(photo.toPath(), new byte[] {1, 2, 3});
+        Piece words = new Piece(Piece.NOTE), picture = new Piece(Piece.PICTURE);
+        words.first = "Sale \u20b9 5\ntoday";
+        words.side = 1;
+        picture.picture = photo;
+        Piece.save(folder, "Offer", Arrays.asList(words, picture));
+        check("Offer".equals(Piece.name(folder)), "name");
+        java.util.List<Piece> back = Piece.load(folder, cache);
+        Piece.delete(folder);
+        check(!folder.exists() && Piece.name(folder) == null, "removed");
+        check(back.size() == 2 && back.get(0).first.equals(words.first) && back.get(0).side == 1 && back.get(1).size == 2, "pieces");
+        check(java.nio.file.Files.readAllBytes(back.get(1).picture.toPath()).length == 3, "the picture outlives the saved design");
+        back.get(1).picture.delete();
+        cache.delete();
+        photo.delete();
+        temp.delete();
     }
 
     /** One IPP value, with its name, or without for a further value of the same name. */

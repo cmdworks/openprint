@@ -59,6 +59,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.zip.GZIPInputStream;
 
 @SuppressLint("MissingPermission")
@@ -72,6 +74,7 @@ public class MainActivity extends Activity {
     private static final int[] ICONS = {R.drawable.ic_print, R.drawable.ic_bill, R.drawable.ic_create, R.drawable.ic_recent, R.drawable.ic_settings};
 
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService thumbnails = Executors.newSingleThreadExecutor(); // one at a time: PDFs are not thread safe
     private SharedPreferences prefs;
     BillScreen bills;
     ShopScreen shop;
@@ -454,7 +457,7 @@ public class MainActivity extends Activity {
         recentList.removeAllViews();
         File[] slips = Doc.recent(this);
         if (slips.length == 0) {
-            TextView empty = text(recentList, "Nothing printed yet.\n\nSlips you send from the web app appear here, so you can print them again.", 15, GREY);
+            TextView empty = text(recentList, "Nothing yet.\n\nWhat you print or make appears here, so you can print it again.", 15, GREY);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(24), dp(64), dp(24), 0);
             return;
@@ -464,6 +467,7 @@ public class MainActivity extends Activity {
             final File slip = slips[i];
             if (i > 0) divider(list);
             item(list, when(slip), "Open \u203a", v -> open(slip));
+            thumbnail((LinearLayout) list.getChildAt(list.getChildCount() - 1), slip);
         }
         TextView clear = text(recentList, "Clear list", 15, BLUE);
         clear.setGravity(Gravity.CENTER);
@@ -478,6 +482,25 @@ public class MainActivity extends Activity {
             })
             .setNegativeButton("Cancel", null)
             .show());
+    }
+
+    /** The top of the slip, drawn off the screen's thread, as a PDF can take a moment. */
+    private void thumbnail(LinearLayout row, File slip) {
+        ImageView image = new ImageView(this);
+        image.setBackgroundColor(PAGE);
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(56), dp(56));
+        at.setMargins(0, dp(6), dp(12), dp(6));
+        row.addView(image, 0, at);
+        thumbnails.execute(() -> {
+            try {
+                Doc.render(slip, 192, 1, (page, photo) -> {
+                    Bitmap top = Bitmap.createBitmap(page, 0, 0, page.getWidth(), Math.min(page.getHeight(), page.getWidth()));
+                    ui.post(() -> image.setImageBitmap(top));
+                });
+            } catch (Exception | OutOfMemoryError e) {
+                // the row still opens it, and says there what is wrong
+            }
+        });
     }
 
     // ---- Settings tab ----

@@ -1,5 +1,7 @@
 package com.mfc.print;
 
+import static com.mfc.print.Piece.*;
+
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.graphics.Bitmap;
@@ -8,24 +10,28 @@ import android.graphics.Color;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /** A poster or label built from pieces one under another. They are kept while the app is open. */
 final class DesignScreen {
-    private static final int[] ADD = {MakeScreen.NOTE, MakeScreen.PICTURE, MakeScreen.LINK, MakeScreen.WIFI, MakeScreen.PHONE,
-        MakeScreen.UPI, MakeScreen.PRODUCT, MakeScreen.OWN, MakeScreen.LINE};
+    private static final int[] ADD = {NOTE, PICTURE, LINK, WIFI, PHONE,
+        UPI, PRODUCT, OWN, LINE};
     private final MainActivity owner;
-    private final List<MakeScreen.Piece> pieces = new ArrayList<>();
+    private final List<Piece> pieces = new ArrayList<>();
     private final List<Bitmap> drawn = new ArrayList<>();
-    private MakeScreen.Piece removed;
+    private Piece removed;
     private int removedAt;
+    private String title = ""; // of the saved design on screen
     private Dialog screen;
     private LinearLayout slip;
     private TextView undo;
@@ -44,9 +50,10 @@ final class DesignScreen {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(owner.dp(12), 0, owner.dp(12), 0);
         top.addView(owner.shop.link("\u2039 Back", screen::dismiss), new LinearLayout.LayoutParams(owner.dp(80), owner.dp(56)));
-        TextView title = owner.text(top, "Poster or label  \u00b7  " + (owner.paper() == 384 ? "58 mm" : "80 mm"), 18, MainActivity.INK);
+        TextView title = owner.text(top, "Poster  \u00b7  " + (owner.paper() == 384 ? "58 mm" : "80 mm"), 18, MainActivity.INK);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(owner.shop.link("Clear", this::clear), new LinearLayout.LayoutParams(owner.dp(64), owner.dp(56)));
+        top.addView(owner.shop.link("Save", this::save), new LinearLayout.LayoutParams(owner.dp(56), owner.dp(56)));
+        top.addView(owner.shop.link("Open", this::saved), new LinearLayout.LayoutParams(owner.dp(56), owner.dp(56)));
         page.addView(top);
 
         slip = owner.column();
@@ -110,6 +117,11 @@ final class DesignScreen {
             tool(tools, "\u2715 Remove", true, () -> delete(at));
             card.addView(tools);
         }
+        if (!pieces.isEmpty()) {
+            TextView clear = owner.shop.link("Clear all", this::clear);
+            clear.setGravity(Gravity.CENTER);
+            slip.addView(clear);
+        }
     }
 
     private void tool(LinearLayout tools, String name, boolean usable, Runnable on) {
@@ -131,9 +143,9 @@ final class DesignScreen {
         start("Visiting card", text("Your name", 2), text("What you do", 1), line(), text("Phone and address", 0));
     }
 
-    private void start(String name, MakeScreen.Piece... layout) {
+    private void start(String name, Piece... layout) {
         Button b = owner.button(name, Color.WHITE, MainActivity.BLUE, v -> {
-            for (MakeScreen.Piece piece : layout) pieces.add(piece);
+            for (Piece piece : layout) pieces.add(piece);
             redraw();
             show();
         });
@@ -142,22 +154,22 @@ final class DesignScreen {
         slip.addView(b, at);
     }
 
-    private static MakeScreen.Piece text(String words, int size) {
-        MakeScreen.Piece piece = new MakeScreen.Piece(MakeScreen.NOTE);
+    private static Piece text(String words, int size) {
+        Piece piece = new Piece(NOTE);
         piece.first = words;
         piece.size = size;
         piece.side = 1;
         return piece;
     }
 
-    private static MakeScreen.Piece line() { return new MakeScreen.Piece(MakeScreen.LINE); }
+    private static Piece line() { return new Piece(LINE); }
 
     private void add() {
         String[] names = new String[ADD.length];
         for (int i = 0; i < ADD.length; i++) {
             int type = ADD[i];
-            names[i] = (type >= MakeScreen.LINK && type <= MakeScreen.UPI ? "QR: " : type == MakeScreen.PRODUCT || type == MakeScreen.OWN ? "Barcode: " : "")
-                + (type == MakeScreen.NOTE ? "Text" : MakeScreen.NAMES[type]);
+            names[i] = (type >= LINK && type <= UPI ? "QR: " : type == PRODUCT || type == OWN ? "Barcode: " : "")
+                + (type == NOTE ? "Text" : MakeScreen.NAMES[type]);
         }
         new AlertDialog.Builder(owner).setTitle("Add to the slip")
             .setItems(names, (d, i) -> owner.make.add(ADD[i], "Add", (piece, bitmap) -> {
@@ -169,7 +181,7 @@ final class DesignScreen {
     }
 
     private void change(int at) {
-        if (pieces.get(at).type == MakeScreen.LINE) return;
+        if (pieces.get(at).type == LINE) return;
         owner.make.edit(pieces.get(at), "Done", (piece, bitmap) -> {
             pieces.set(at, piece);
             drawn.set(at, bitmap);
@@ -204,6 +216,7 @@ final class DesignScreen {
         new AlertDialog.Builder(owner).setMessage("Remove everything from this design?")
             .setPositiveButton("Remove", (d, w) -> {
                 pieces.clear();
+                title = "";
                 drawn.clear();
                 undo.setVisibility(View.GONE);
                 show();
@@ -216,24 +229,109 @@ final class DesignScreen {
             say("Add something first.");
             return;
         }
-        int height = 0;
-        for (Bitmap b : drawn) height += b.getHeight();
-        if (height > 20000) { // Doc cannot show a taller one
-            say("Too long for one slip. Remove a piece.");
+        try {
+            owner.made(Doc.save(owner, MakeScreen.stack(drawn, owner.paper()), owner.darkness()));
+            screen.dismiss();
+        } catch (IllegalArgumentException | IOException | OutOfMemoryError e) {
+            say("Could not make the slip: " + e.getMessage());
+        }
+    }
+
+    /** The saved designs, to open or remove. */
+    void saved() {
+        File[] folders = folders();
+        LinearLayout form = owner.shop.form();
+        AlertDialog list = new AlertDialog.Builder(owner).setTitle("My designs").setView(owner.scroller(form))
+            .setNegativeButton("Close", null).create();
+        for (File folder : folders) {
+            String name = Piece.name(folder);
+            if (name == null) continue;
+            LinearLayout row = new LinearLayout(owner);
+            row.addView(owner.shop.link(name, () -> {
+                list.dismiss();
+                replace(() -> load(folder));
+            }), new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(owner.shop.link("Remove", () -> new AlertDialog.Builder(owner).setMessage("Remove the saved design " + name + "?")
+                .setPositiveButton("Remove", (w, i) -> {
+                    Piece.delete(folder);
+                    form.removeView(row);
+                })
+                .setNegativeButton("Keep", null).show()));
+            form.addView(row);
+        }
+        if (form.getChildCount() == 0) owner.text(form, "Nothing saved yet. Make a poster or label, then tap Save.", 15, MainActivity.GREY);
+        list.show();
+    }
+
+    private File[] folders() {
+        File[] all = new File(owner.getFilesDir(), "designs").listFiles();
+        if (all == null) return new File[0];
+        Arrays.sort(all, (a, b) -> b.getName().compareTo(a.getName())); // newest first
+        return all;
+    }
+
+    private void replace(Runnable then) {
+        if (pieces.isEmpty()) then.run();
+        else new AlertDialog.Builder(owner).setMessage("Replace what is on the screen? Changes you have not saved are lost.")
+            .setPositiveButton("Replace", (d, w) -> then.run())
+            .setNegativeButton("Keep", null).show();
+    }
+
+    private void load(File folder) {
+        try {
+            List<Piece> loaded = Piece.load(folder, owner.getCacheDir());
+            pieces.clear();
+            pieces.addAll(loaded);
+            title = Piece.name(folder);
+            removed = null;
+            if (screen != null && screen.isShowing()) {
+                redraw();
+                undo.setVisibility(View.GONE);
+                show();
+            } else {
+                open();
+            }
+        } catch (IOException e) {
+            say("Could not open the design: " + e.getMessage());
+        }
+    }
+
+    private void save() {
+        if (pieces.isEmpty()) {
+            say("Add something first.");
             return;
         }
-        try {
-            Bitmap all = Bitmap.createBitmap(owner.paper(), height, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(all);
-            int top = 0;
-            for (Bitmap b : drawn) {
-                c.drawBitmap(b, 0, top, null);
-                top += b.getHeight();
+        LinearLayout form = owner.shop.form();
+        EditText name = owner.shop.field(form, "Name, such as Diwali offer", title, 40);
+        AlertDialog dialog = owner.shop.dialog("Save design", form).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String typed = ShopScreen.text(name);
+            if (typed.isEmpty()) {
+                ShopScreen.wrong(name, "Type a name.");
+                return;
             }
-            owner.made(Doc.save(owner, all, owner.darkness()));
-            screen.dismiss();
-        } catch (IOException | OutOfMemoryError e) {
-            say("Could not make the slip: " + e.getMessage());
+            dialog.dismiss();
+            File same = null;
+            for (File folder : folders()) if (typed.equalsIgnoreCase(Piece.name(folder))) same = folder;
+            final File old = same;
+            if (old == null || typed.equalsIgnoreCase(title)) keep(typed, old);
+            else new AlertDialog.Builder(owner).setMessage("Replace the saved design " + typed + "?")
+                .setPositiveButton("Replace", (d, w) -> keep(typed, old))
+                .setNegativeButton("Keep", null).show();
+        });
+    }
+
+    /** The new copy is written whole before the old one goes. */
+    private void keep(String name, File old) {
+        File folder = new File(new File(owner.getFilesDir(), "designs"), String.valueOf(System.currentTimeMillis()));
+        try {
+            Piece.save(folder, name, pieces);
+            if (old != null) Piece.delete(old);
+            title = name;
+            say("Saved.");
+        } catch (IOException e) {
+            Piece.delete(folder);
+            say("Could not save: " + e.getMessage());
         }
     }
 

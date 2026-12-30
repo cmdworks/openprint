@@ -64,7 +64,8 @@ or print PDFs and photos from any other app.
       <h3>Print anything</h3>
       <ul>
         <li>Shared PDFs and pictures, up to 20 at once</li>
-        <li>Notes, QR codes and barcodes, alone or designed together with pictures</li>
+        <li>Notes, QR codes and barcodes, alone or designed together with pictures, and saved to reprint</li>
+        <li>Price labels with barcodes for your saved items</li>
         <li>Works from any app's <b>Print</b> button</li>
         <li>Clear photos, even on receipt paper</li>
         <li>Preview, darkness, paper width and copies</li>

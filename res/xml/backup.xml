@@ -3,4 +3,5 @@
 <full-backup-content>
     <exclude domain="file" path="slips/" />
     <exclude domain="file" path="incoming" />
+    <exclude domain="file" path="designs/" />
 </full-backup-content>

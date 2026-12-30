@@ -1,5 +1,7 @@
 package com.mfc.print;
 
+import static com.mfc.print.Piece.*;
+
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -14,6 +16,7 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -25,10 +28,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 /** The Create tab: tiles for each thing to make, and the short form behind each. */
 final class MakeScreen {
-    static final int NOTE = 0, LINK = 1, WIFI = 2, PHONE = 3, UPI = 4, PRODUCT = 5, OWN = 6, PICTURE = 7, LINE = 8;
     static final String[] NAMES = {"Note", "Link or text", "Wi-Fi login", "Phone number", "UPI payment", "Product number", "Your own code", "Photo or logo", "Line"};
     private static final int[] ICONS = {R.drawable.ic_note, R.drawable.ic_link, R.drawable.ic_wifi, R.drawable.ic_phone, R.drawable.ic_upi,
         R.drawable.ic_barcode, R.drawable.ic_barcode, R.drawable.ic_picture};
@@ -38,19 +42,6 @@ final class MakeScreen {
 
     MakeScreen(MainActivity owner) { this.owner = owner; }
 
-    /** One thing on a slip: what was typed, kept so it can be changed, or redrawn for another paper width. */
-    static final class Piece {
-        final int type;
-        String first = "", second = "", caption = "";
-        int size = 1, side = 0;
-        File picture;
-
-        Piece(int type) {
-            this.type = type;
-            if (type == PICTURE) size = 2;
-        }
-    }
-
     interface Done { void with(Piece piece, Bitmap drawn); }
 
     private interface Picked { void file(File copy); }
@@ -58,6 +49,10 @@ final class MakeScreen {
     View view() {
         LinearLayout page = owner.column();
         page.setPadding(owner.dp(16), 0, owner.dp(16), owner.dp(16));
+        heading(page, "Shop");
+        LinearLayout shop = row(page);
+        tile(shop, "Price labels", R.drawable.ic_barcode, this::labels);
+        tile(shop, "My designs", R.drawable.ic_design, () -> owner.design.saved());
         heading(page, "Write");
         LinearLayout row = row(page);
         tile(row, "Note", R.drawable.ic_note, () -> single(NOTE));
@@ -114,6 +109,80 @@ final class MakeScreen {
         LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(0, -1, 1);
         at.setMargins(owner.dp(4), owner.dp(8), owner.dp(4), 0);
         row.addView(tile, at);
+    }
+
+    /** Name, price and barcode of saved items, one label under another. */
+    private void labels() {
+        List<Item> items = owner.store.items();
+        if (items.isEmpty()) {
+            say("Add your items first.");
+            owner.itemList();
+            return;
+        }
+        LinearLayout form = owner.shop.form();
+        int[] copies = {0};
+        final int[] counts = {1, 2, 5, 10};
+        choice(form, "Copies of each", new String[] {"1", "2", "5", "10"}, 0, i -> copies[0] = i);
+        List<CheckBox> boxes = new ArrayList<>();
+        for (Item item : items) {
+            CheckBox box = new CheckBox(owner);
+            box.setText(item.name + "  \u00b7  \u20b9" + Money.show(item.price, false));
+            box.setMinHeight(owner.dp(48));
+            form.addView(box);
+            boxes.add(box);
+        }
+        AlertDialog dialog = owner.shop.dialog("Price labels", form).setPositiveButton("Preview", null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> { // stays open on a mistake
+            List<Bitmap> all = new ArrayList<>();
+            try {
+                for (int i = 0; i < items.size(); i++) {
+                    if (!boxes.get(i).isChecked()) continue;
+                    Bitmap label = label(items.get(i), owner.paper());
+                    for (int n = 0; n < counts[copies[0]]; n++) all.add(label);
+                }
+                if (all.isEmpty()) throw new IllegalArgumentException("Tick at least one item.");
+                owner.made(Doc.save(owner, stack(all, owner.paper()), owner.darkness()));
+                dialog.dismiss();
+            } catch (IllegalArgumentException | IOException | OutOfMemoryError e) {
+                say(e.getMessage());
+            }
+        });
+    }
+
+    private Bitmap label(Item item, int width) {
+        List<Bitmap> parts = new ArrayList<>();
+        parts.add(BillSlip.note(item.name, width, 1.1f, true));
+        parts.add(BillSlip.note("\u20b9" + Money.show(item.price, false) + (item.unit.equals("pcs") ? "" : " / " + item.unit), width, 1.8f, true));
+        if (!item.code.isEmpty()) {
+            try {
+                String bars;
+                try {
+                    bars = Make.ean(item.code);
+                } catch (IllegalArgumentException notAProductNumber) {
+                    bars = Make.code128(item.code);
+                }
+                parts.add(BillSlip.barcode(bars, item.code, "", width));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException(item.name + ": " + e.getMessage());
+            }
+        }
+        parts.add(draw(new Piece(LINE), width)); // where to cut
+        return stack(parts, width);
+    }
+
+    /** One picture under another, on one slip. */
+    static Bitmap stack(List<Bitmap> parts, int width) {
+        long height = 0;
+        for (Bitmap b : parts) height += b.getHeight();
+        if (height > 20000) throw new IllegalArgumentException("Too long for one slip. Choose fewer."); // Doc cannot show a taller one
+        Bitmap all = blank(width, (int) height);
+        Canvas c = new Canvas(all);
+        int top = 0;
+        for (Bitmap b : parts) {
+            c.drawBitmap(b, 0, top, null);
+            top += b.getHeight();
+        }
+        return all;
     }
 
     /** One thing on its own slip, shown on the Print tab. */
