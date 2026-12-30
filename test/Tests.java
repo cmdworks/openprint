@@ -29,6 +29,7 @@ public class Tests {
         ipp();
         sale();
         barcode();
+        make();
         System.out.println("OK");
     }
 
@@ -538,6 +539,33 @@ public class Tests {
             new java.util.Random(i).nextBytes(view);
             check(Barcode.read(view, 640, 480) == null, "nothing there");
         }
+    }
+
+    private static void make() {
+        for (String code : new String[] {"8901030865275", "4006381333931", "0012345678905", "96385074"}) {
+            check(Make.ean(code).equals(bars(code)), "bars of " + code);
+            check(code.equals(seen(Make.ean(code), 3, false, false, 8)), "read back " + code);
+        }
+        check(Make.ean("012345678905").equals(Make.ean("0012345678905")), "UPC-A");
+        refused(() -> Make.ean("8901030865279"), "a wrong check digit");
+        refused(() -> Make.ean("123"), "too short");
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int v = 0; v < Make.CODE128.length; v++) { // a mistyped table breaks one of these
+            String p = Make.CODE128[v];
+            int all = 0, black = 0;
+            for (int i = 0; i < p.length(); i++) {
+                all += p.charAt(i) - '0';
+                if (i % 2 == 0) black += p.charAt(i) - '0';
+            }
+            check(seen.add(p) && (v == 106 ? all == 13 : all == 11 && black % 2 == 0), "Code 128 pattern " + v);
+        }
+        check(seen.size() == 107, "Code 128 patterns");
+        check(Arrays.equals(Make.values("PJJ123C"), new int[] {104, 48, 42, 42, 17, 18, 19, 35, 55}), "letters");
+        check(Arrays.equals(Make.values("1234"), new int[] {105, 12, 34, 82}), "digit pairs");
+        check(Make.code128("A").length() == 3 * 11 + 13, "bars");
+        refused(() -> Make.code128("caf\u00e9"), "not ASCII");
+        check(Make.wifi("a;b", "p:\\q").equals("WIFI:T:WPA;S:a\\;b;P:p\\:\\\\q;;"), "escaped Wi-Fi");
+        check(Make.wifi("open", "").equals("WIFI:T:nopass;S:open;;"), "open Wi-Fi");
     }
 
     /** One IPP value, with its name, or without for a further value of the same name. */

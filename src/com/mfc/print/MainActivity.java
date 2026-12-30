@@ -296,6 +296,12 @@ public class MainActivity extends Activity {
         show(PRINT);
     }
 
+    /** Shows a slip just drawn here, not yet printed. */
+    void made(File slip) {
+        newest = slip; // or onResume would take it for one from the print list
+        open(slip);
+    }
+
     private String kind() { return Printer.kind(prefs); }
 
     private int width() { return prefs.getInt("width", 576); }
@@ -345,6 +351,15 @@ public class MainActivity extends Activity {
         title = new TextView(this);
         title.setTextColor(GREY);
         bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView make = new TextView(this);
+        make.setText("Make");
+        make.setTextSize(16);
+        make.setTextColor(BLUE);
+        make.setGravity(Gravity.CENTER);
+        make.setContentDescription("Make a note, QR code or barcode");
+        make.setOnClickListener(v -> new MakeScreen(this).choose());
+        press(make);
+        bar.addView(make, new LinearLayout.LayoutParams(dp(64), dp(48)));
         zoomButton(bar, "\u2212", -0.25f);
         zoomButton(bar, "+", 0.25f);
         screen.addView(bar);

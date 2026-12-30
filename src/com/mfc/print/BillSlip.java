@@ -65,16 +65,50 @@ final class BillSlip {
         slip.row("TOTAL", "\u20B9" + Money.show(bill.total(), false), small ? 1.2f : 1.35f);
         slip.text(bill.paid.equals("Due") ? "Due" : "Paid: " + bill.paid, 1, Layout.Alignment.ALIGN_NORMAL);
         if (bill.cancelled) slip.middle("CANCELLED", 1.6f);
-        if (style.qr && bill.number != 0 && !bill.cancelled) slip.code(Upi.link(bill));
+        if (style.qr && bill.number != 0 && !bill.cancelled) slip.code(Upi.link(bill), 8);
         slip.space(slip.size / 2);
         slip.middle(style.ending(bill.closing), 1);
         slip.space(slip.size / 2);
+        return slip.bitmap();
+    }
 
-        Bitmap bmp = Bitmap.createBitmap(width, slip.height, Bitmap.Config.ARGB_8888);
+    private Bitmap bitmap() {
+        if (height > 20000) throw new IllegalArgumentException("Too long for one slip."); // Doc cannot show a taller one
+        Bitmap bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         c.drawColor(Color.WHITE);
-        for (int i = 0; i < slip.parts.size(); i++) slip.parts.get(i).draw(c, slip.tops.get(i));
+        for (int i = 0; i < parts.size(); i++) parts.get(i).draw(c, tops.get(i));
         return bmp;
+    }
+
+    static Bitmap note(String text, int width, float scale, boolean centre) {
+        BillSlip slip = new BillSlip(width, width / 19f);
+        slip.text(text, scale, centre ? Layout.Alignment.ALIGN_CENTER : Layout.Alignment.ALIGN_NORMAL);
+        return slip.bitmap();
+    }
+
+    static Bitmap qr(String inside, String caption, int width) {
+        BillSlip slip = new BillSlip(width, width / 19f);
+        slip.code(inside, width); // as big as the paper allows
+        slip.middle(caption, 1);
+        return slip.bitmap();
+    }
+
+    /** @param bars "1" for black. Each is a whole number of dots wide, or scanners may not read it. */
+    static Bitmap barcode(String bars, String number, String name, int width) {
+        int dot = width / (bars.length() + 20); // 10 bars of white on each side
+        if (dot < 2) throw new IllegalArgumentException("Too long for this paper. Use a shorter code.");
+        BillSlip slip = new BillSlip(width, width / 19f);
+        slip.middle(name, 1);
+        int tall = width / 4, left = (width - bars.length() * dot) / 2;
+        slip.part(tall, (c, top) -> {
+            Paint p = new Paint();
+            p.setColor(Color.BLACK);
+            for (int i = 0; i < bars.length(); i++)
+                if (bars.charAt(i) == '1') c.drawRect(left + i * dot, top, left + (i + 1) * dot, top + tall, p);
+        });
+        slip.middle(number, 1);
+        return slip.bitmap();
     }
 
     /** One item: on a single line in the small style when it fits, else the name and then the sum. */
@@ -191,10 +225,10 @@ final class BillSlip {
     }
 
     /** The QR code in whole dots, with its white border, so phones can read it. */
-    private void code(String link) {
+    private void code(String link, int biggest) {
         if (link == null) return;
         QrCode qr = QrCode.encodeText(link, QrCode.Ecc.MEDIUM);
-        int dot = Math.max(1, Math.min(8, width / (qr.size + 8))), side = (qr.size + 8) * dot;
+        int dot = Math.max(1, Math.min(biggest, width / (qr.size + 8))), side = (qr.size + 8) * dot;
         part(side, (c, top) -> {
             Paint p = new Paint(); // no smoothing: edges must stay sharp
             p.setColor(Color.BLACK);
